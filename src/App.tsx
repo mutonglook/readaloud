@@ -6,15 +6,22 @@ import { Settings } from './pages/Settings';
 import { TabBar, type TabKey } from './components/TabBar';
 import { useSettings } from './store/useSettings';
 import { speechController } from './lib/tts/controller';
+import { updateController } from './lib/update';
+import { useUpdate } from './hooks/useUpdate';
+import { UpdateSheet } from './components/UpdateSheet';
 import { isNative, setDarkStatusIcons, setImmersive } from './lib/tts/native';
 import { App as CapApp } from '@capacitor/app';
 
 export default function App() {
   const immersive = useSettings((s) => s.reader.immersive);
   const tts = useSettings((s) => s.tts);
+  const updateSettings = useSettings((s) => s.update);
+  const setUpdate = useSettings((s) => s.setUpdate);
+  const updateState = useUpdate();
   const [tab, setTab] = useState<TabKey>('shelf');
   const [readerId, setReaderId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
@@ -22,6 +29,24 @@ export default function App() {
   useEffect(() => {
     speechController.applySettings(tts);
   }, [tts]);
+
+  // 云端更新设置下发
+  useEffect(() => {
+    updateController.applySettings(updateSettings);
+  }, [updateSettings]);
+
+  // 启动时按配置自动检查更新（静默，不打扰；结果由用户主动打开弹层查看）
+  useEffect(() => {
+    updateController.applySettings(updateSettings);
+    if (updateController.shouldAutoCheck()) {
+      void updateController.check(false).then(() => {
+        const now = updateController.markChecked();
+        setUpdate({ lastCheckAt: now });
+      });
+    }
+    // 只在首次挂载时检查，避免设置变化导致重复请求
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // 启动时恢复上次的全屏状态
   useEffect(() => {
@@ -68,7 +93,8 @@ export default function App() {
   useEffect(() => {
     if (!isNative()) return;
     const sub = CapApp.addListener('backButton', () => {
-      if (settingsOpen) setSettingsOpen(false);
+      if (updateOpen) setUpdateOpen(false);
+      else if (settingsOpen) setSettingsOpen(false);
       else if (readerId) setReaderId(null);
       else if (tab !== 'shelf') setTab('shelf');
       else void CapApp.exitApp();
@@ -76,14 +102,19 @@ export default function App() {
     return () => {
       void sub.then((h) => h.remove());
     };
-  }, [readerId, settingsOpen, tab]);
+  }, [readerId, settingsOpen, updateOpen, tab]);
 
   return (
     <div className="app">
       <div className="app__main" id="app-main" role="tabpanel" aria-labelledby={`tab-${tab}`} ref={mainRef} key={tab}>
         {tab === 'shelf' && <Shelf onOpen={openBook} onToast={showToast} />}
         {tab === 'mine' && (
-          <Mine onOpenSettings={() => setSettingsOpen(true)} onOpenBook={openBook} onToast={showToast} />
+          <Mine
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenBook={openBook}
+            onToast={showToast}
+            onOpenUpdate={() => setUpdateOpen(true)}
+          />
         )}
       </div>
 
@@ -99,6 +130,10 @@ export default function App() {
       )}
 
       {settingsOpen && <Settings onBack={() => setSettingsOpen(false)} onToast={showToast} />}
+
+      {updateOpen && (
+        <UpdateSheet state={updateState} onClose={() => setUpdateOpen(false)} onToast={showToast} />
+      )}
 
       {toast && <div className="toast">{toast}</div>}
     </div>

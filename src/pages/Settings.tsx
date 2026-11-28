@@ -28,6 +28,7 @@ import {
 } from '../lib/fonts';
 import { pullShelf, syncNow, uploadAllBooks } from '../lib/sync';
 import { testConnection, DavError, type DavConfig } from '../lib/sync/webdav';
+import { APP_VERSION } from '../lib/version';
 import { useLibrary } from '../store/useLibrary';
 import type { ThemeId } from '../types';
 import { IconBack, IconCloud, IconHeadphone, IconPlus, IconTrash } from '../components/Icons';
@@ -54,7 +55,7 @@ const ENGINE_SUGGESTIONS = [
 ];
 
 export function Settings({ onBack, onToast }: SettingsProps) {
-  const { reader, tts, sync, setReader, setTts, setSync } = useSettings();
+  const { reader, tts, sync, update, setReader, setTts, setSync, setUpdate } = useSettings();
   const { refresh: refreshLibrary } = useLibrary();
 
   const [nativeVoices, setNativeVoices] = useState<NativeVoice[]>([]);
@@ -510,30 +511,14 @@ export function Settings({ onBack, onToast }: SettingsProps) {
           <div className="field">
             <div className="field__label">
               <span>朗读方式</span>
-              {!isNative() && <span className="field__value">浏览器预览模式</span>}
-            </div>
-            <div className="segmented segmented--2">
-              <button
-                className={tts.provider === 'native' ? 'active' : ''}
-                onClick={() => setTts({ provider: 'native' })}
-              >
-                离线朗读
-              </button>
-              <button
-                className={tts.provider === 'online' ? 'active' : ''}
-                onClick={() => setTts({ provider: 'online' })}
-              >
-                在线 AI
-              </button>
+              <span className="field__value">完全离线</span>
             </div>
             <div className="field__hint">
-              {tts.provider === 'native'
-                ? '调用手机里的文字转语音引擎，完全离线、不花钱，锁屏后仍可朗读。装一个国内引擎（讯飞 / 百度）并下载中文语音包效果最好。'
-                : '走 OpenAI 兼容的 /v1/audio/speech 接口，音色接近真人。需要联网并消耗你自己配置的额度。'}
+              朗读全部在本机完成，不依赖任何网络服务，飞行模式下也能用。原生环境调用系统文字转语音引擎，锁屏后仍可朗读；装一个国内引擎（讯飞 / 百度）并下载中文语音包效果最好。
             </div>
           </div>
 
-          {tts.provider === 'native' && (
+          {isNative() && (
             <>
               <div className="field">
                 <div className="field__label">
@@ -663,69 +648,75 @@ export function Settings({ onBack, onToast }: SettingsProps) {
             <input
               type="range"
               min={0}
-              max={1200}
-              step={50}
+              max={800}
+              step={20}
               value={tts.gapMs}
               onChange={(e) => setTts({ gapMs: Number(e.target.value) })}
             />
+            <div className="field__hint">同一段内句子之间的间隔，调小可加快节奏。</div>
           </div>
 
-          {tts.provider === 'online' && (
-            <>
-              <div className="field">
-                <div className="field__label">
-                  <span>接口地址</span>
-                </div>
-                <input
-                  className="text-input"
-                  placeholder="https://api.openai.com/v1"
-                  value={tts.onlineBaseUrl}
-                  onChange={(e) => setTts({ onlineBaseUrl: e.target.value })}
-                />
-                <div className="field__hint">
-                  兼容 OpenAI 的 /v1/audio/speech 协议，填到 /v1 即可。也可填硅基流动、火山等国内兼容网关。
-                </div>
-              </div>
+          <div className="field">
+            <div className="field__label">
+              <span>段落停顿</span>
+              <span className="field__value">{tts.paragraphGapMs} ms</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1500}
+              step={50}
+              value={tts.paragraphGapMs}
+              onChange={(e) => setTts({ paragraphGapMs: Number(e.target.value) })}
+            />
+            <div className="field__hint">换段落时额外留白，让朗读更有层次、更像真人。</div>
+          </div>
 
-              <div className="field">
-                <div className="field__label">
-                  <span>API Key</span>
-                </div>
-                <input
-                  className="text-input"
-                  type="password"
-                  placeholder="sk-..."
-                  value={tts.onlineApiKey}
-                  onChange={(e) => setTts({ onlineApiKey: e.target.value })}
-                />
-                <div className="field__hint">只保存在本机，不会上传。请使用额度受限的 Key。</div>
-              </div>
+          <div className="field">
+            <div className="field__label">
+              <span>标点停顿强度</span>
+              <span className="field__value">{tts.pauseScale.toFixed(2)}×</span>
+            </div>
+            <input
+              type="range"
+              min={0.6}
+              max={1.6}
+              step={0.1}
+              value={tts.pauseScale}
+              onChange={(e) => setTts({ pauseScale: Number(e.target.value) })}
+            />
+            <div className="field__hint">作用于逗号、句号等标点的停顿时长，越大越从容。</div>
+          </div>
 
-              <div className="field">
-                <div className="field__label">
-                  <span>模型</span>
-                </div>
-                <input
-                  className="text-input"
-                  placeholder="tts-1"
-                  value={tts.onlineModel}
-                  onChange={(e) => setTts({ onlineModel: e.target.value })}
-                />
-              </div>
+          <div className="field">
+            <div className="field__label">
+              <span>仅用本地离线音色</span>
+              <button
+                className={`switch${tts.preferLocalVoice ? ' on' : ''}`}
+                aria-label="仅用本地离线音色"
+                aria-pressed={tts.preferLocalVoice}
+                onClick={() => setTts({ preferLocalVoice: !tts.preferLocalVoice })}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="field__hint">开启后过滤掉需要联网的音色，确保朗读全程离线。</div>
+          </div>
 
-              <div className="field">
-                <div className="field__label">
-                  <span>音色</span>
-                </div>
-                <input
-                  className="text-input"
-                  placeholder="alloy / nova / shimmer…"
-                  value={tts.onlineVoice}
-                  onChange={(e) => setTts({ onlineVoice: e.target.value })}
-                />
-              </div>
-            </>
-          )}
+          <div className="field">
+            <div className="field__label">
+              <span>朗读时保持唤醒</span>
+              <button
+                className={`switch${tts.keepAwake ? ' on' : ''}`}
+                aria-label="朗读时保持唤醒"
+                aria-pressed={tts.keepAwake}
+                onClick={() => setTts({ keepAwake: !tts.keepAwake })}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="field__hint">仅在朗读期间持有唤醒锁，暂停或读完立即释放，避免耗电。</div>
+          </div>
 
           <button
             className="danger-btn"
@@ -889,12 +880,69 @@ export function Settings({ onBack, onToast }: SettingsProps) {
           )}
         </section>
 
+        {/* ---------------- 版本更新 ---------------- */}
+        <section className="panel">
+          <div className="panel__title">版本更新</div>
+          <div className="switch-row">
+            <span>
+              自动检查更新
+              <em className="switch-row__hint">启动后按间隔静默检查，不打扰阅读</em>
+            </span>
+            <button
+              className={`switch${update.autoCheck ? ' on' : ''}`}
+              onClick={() => setUpdate({ autoCheck: !update.autoCheck })}
+              aria-label="自动检查更新"
+            >
+              <i />
+            </button>
+          </div>
+          <div className="switch-row">
+            <span>
+              仅 WiFi 下载更新
+              <em className="switch-row__hint">避免用流量下载安装包</em>
+            </span>
+            <button
+              className={`switch${update.wifiOnly ? ' on' : ''}`}
+              onClick={() => setUpdate({ wifiOnly: !update.wifiOnly })}
+              aria-label="仅 WiFi 下载"
+            >
+              <i />
+            </button>
+          </div>
+          <div className="field">
+            <div className="field__label">
+              <span>检查间隔</span>
+              <span className="field__value">{update.intervalHours} 小时</span>
+            </div>
+            <input
+              type="range"
+              min={6}
+              max={168}
+              step={6}
+              value={update.intervalHours}
+              onChange={(e) => setUpdate({ intervalHours: Number(e.target.value) })}
+            />
+          </div>
+          <div className="field">
+            <div className="field__label">
+              <span>更新源地址</span>
+            </div>
+            <input
+              className="text-input"
+              placeholder="留空使用默认 GitHub Releases"
+              value={update.sourceUrl}
+              onChange={(e) => setUpdate({ sourceUrl: e.target.value })}
+            />
+            <div className="field__hint">可填自建的 releases/latest 接口，返回格式兼容 GitHub API。</div>
+          </div>
+        </section>
+
         {/* ---------------- 关于 ---------------- */}
         <section className="panel">
           <div className="panel__title">关于</div>
           <div className="stat-row">
             <span>版本</span>
-            <span>1.5.0</span>
+            <span>{APP_VERSION}</span>
           </div>
           <div className="stat-row">
             <span>在线阅读</span>

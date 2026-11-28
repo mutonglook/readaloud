@@ -1025,11 +1025,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
           <div className="listen">
             <div className="listen__badge">
               <IconHeadphone size={12} />
-              {player.mode === 'native'
-                ? '离线朗读 · 可后台'
-                : player.mode === 'online'
-                  ? '在线 AI 语音'
-                  : '系统语音'}
+              {player.mode === 'native' ? '离线朗读 · 可后台' : '离线语音'}
             </div>
             <div className="listen__text">{player.currentText || '准备中…'}</div>
             <div className="listen__ctrls">

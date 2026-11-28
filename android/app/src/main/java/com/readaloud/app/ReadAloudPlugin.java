@@ -11,7 +11,9 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.PowerManager;
+import androidx.core.content.FileProvider;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
@@ -37,7 +39,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -129,7 +134,13 @@ public class ReadAloudPlugin extends Plugin {
     @PluginMethod
     public void initialize(PluginCall call) {
         ReadAloudService.setListener(bridge);
-        ReadAloudService.sendCommand(getContext(), ReadAloudService.CMD_LOAD);
+        // v1.7：服务已在运行时不再重复发 CMD_LOAD，避免多次 startForegroundService
+        // 与反复 goForeground/stopForeground 造成通知闪烁和后台唤醒。
+        if (ReadAloudService.getInstance() == null) {
+            ReadAloudService.sendCommand(getContext(), ReadAloudService.CMD_LOAD);
+        } else {
+            ReadAloudService.requestVoices();
+        }
 
         JSObject ret = new JSObject();
         ret.put("available", true);
@@ -220,6 +231,10 @@ public class ReadAloudPlugin extends Plugin {
         ReadAloudService.rate = r == null ? 1f : r.floatValue();
         ReadAloudService.pitch = p == null ? 1f : p.floatValue();
         ReadAloudService.voiceId = call.getString("voice", null);
+        Boolean ka = call.getBoolean("keepAwake");
+        ReadAloudService.keepAwake = ka == null || ka; // 默认开启
+        Double ps = call.getDouble("pauseScale");
+        ReadAloudService.pauseScale = ps == null ? 1f : ps.floatValue();
 
         applyEngine(call.getString("engine", null));
 
@@ -684,6 +699,149 @@ public class ReadAloudPlugin extends Plugin {
                 if (resp != null) resp.close();
             }
         }).start();
+    }
+
+    /* ------------------------- v1.7 云端更新：APK 下载与安装 ------------------------- */
+
+    /** 当前下载任务，用于取消；volatile 保证跨线程可见 */
+    private volatile okhttp3.Call activeDownload = null;
+    private volatile boolean downloadCancelled = false;
+
+    /**
+     * 流式下载 APK 到 cacheDir/update/，通过 downloadProgress 事件回传 0-100 进度。
+     * 支持中途取消（cancelDownload），取消时删除半成品。
+     */
+    @PluginMethod
+    public void downloadApk(PluginCall call) {
+        String url = call.getString("url");
+        String fileName = call.getString("fileName", "update.apk");
+        if (url == null || url.isEmpty()) {
+            call.reject("下载地址为空");
+            return;
+        }
+        if (activeDownload != null) {
+            call.reject("已有下载任务在进行中");
+            return;
+        }
+        downloadCancelled = false;
+
+        new Thread(() -> {
+            Response resp = null;
+            InputStream in = null;
+            OutputStream out = null;
+            try {
+                File dir = new File(getContext().getCacheDir(), "update");
+                if (!dir.exists() && !dir.mkdirs()) throw new java.io.IOException("无法创建下载目录");
+                // 文件名做白名单清洗，避免路径穿越
+                String safe = fileName.replaceAll("[^A-Za-z0-9._-]", "_");
+                if (!safe.endsWith(".apk")) safe = "update.apk";
+                File target = new File(dir, safe);
+                if (target.exists()) target.delete();
+
+                Request req = new Request.Builder().url(url).build();
+                activeDownload = http().newCall(req);
+                resp = activeDownload.execute();
+                if (!resp.isSuccessful()) throw new java.io.IOException("HTTP " + resp.code());
+                ResponseBody body = resp.body();
+                if (body == null) throw new java.io.IOException("响应体为空");
+                long total = body.contentLength();
+                in = body.byteStream();
+                out = new FileOutputStream(target);
+                byte[] buf = new byte[16 * 1024];
+                long read = 0;
+                int n;
+                int lastPct = -1;
+                while ((n = in.read(buf)) != -1) {
+                    if (downloadCancelled) throw new java.io.IOException("cancelled");
+                    out.write(buf, 0, n);
+                    read += n;
+                    if (total > 0) {
+                        int pct = (int) (read * 100 / total);
+                        if (pct != lastPct && pct % 2 == 0) { // 每 2% 报一次，减少事件风暴
+                            lastPct = pct;
+                            JSObject ev = new JSObject();
+                            ev.put("progress", pct);
+                            ev.put("loaded", read);
+                            ev.put("total", total);
+                            notifyListeners("downloadProgress", ev);
+                        }
+                    }
+                }
+                out.flush();
+                out.close();
+                out = null;
+
+                if (downloadCancelled) {
+                    target.delete();
+                    throw new java.io.IOException("cancelled");
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("path", target.getAbsolutePath());
+                ret.put("size", target.length());
+                JSObject done = new JSObject();
+                done.put("progress", 100);
+                notifyListeners("downloadProgress", done);
+                call.resolve(ret);
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                if ("cancelled".equals(msg)) {
+                    JSObject ev = new JSObject();
+                    ev.put("cancelled", true);
+                    notifyListeners("downloadProgress", ev);
+                    call.reject("下载已取消");
+                } else {
+                    call.reject("下载失败：" + msg);
+                }
+            } finally {
+                activeDownload = null;
+                try { if (in != null) in.close(); } catch (Exception ignored) {}
+                try { if (out != null) out.close(); } catch (Exception ignored) {}
+                if (resp != null) resp.close();
+            }
+        }).start();
+    }
+
+    /** 取消正在进行的 APK 下载 */
+    @PluginMethod
+    public void cancelDownload(PluginCall call) {
+        downloadCancelled = true;
+        okhttp3.Call c = activeDownload;
+        if (c != null) c.cancel();
+        call.resolve();
+    }
+
+    /** 用系统安装器打开已下载的 APK（需 REQUEST_INSTALL_PACKAGES 权限与 FileProvider） */
+    @PluginMethod
+    public void installApk(PluginCall call) {
+        String path = call.getString("path");
+        if (path == null || path.isEmpty()) {
+            call.reject("APK 路径为空");
+            return;
+        }
+        try {
+            File apk = new File(path);
+            if (!apk.exists() || apk.length() == 0) {
+                call.reject("APK 文件不存在或为空");
+                return;
+            }
+            Uri uri;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
+            } else {
+                uri = Uri.fromFile(apk);
+            }
+            Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            intent.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (Exception e) {
+            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            call.reject("无法打开安装界面：" + msg);
+        }
     }
 
     /* ------------------------- 用系统文件管理器选书（SAF） ------------------------- */

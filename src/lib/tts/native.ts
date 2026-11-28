@@ -61,7 +61,7 @@ export interface ReadAloudPlugin {
   /** 投递本章朗读队列并定位到起始句 */
   loadQueue(options: { queue: string[]; startIndex: number; title: string; subtitle: string }): Promise<void>;
   append(options: { queue: string[] }): Promise<void>;
-  play(options: { rate: number; pitch: number; voice?: string; engine?: string }): Promise<void>;
+  play(options: { rate: number; pitch: number; voice?: string; engine?: string; keepAwake?: boolean; pauseScale?: number }): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   next(): Promise<void>;
@@ -88,6 +88,11 @@ export interface ReadAloudPlugin {
   /** 打开某个引擎自己的设置页（下载中文离线语音包） */
   openVoicePack(options: { engine?: string }): Promise<void>;
 
+  /** v1.7 云端更新：流式下载 APK，进度通过 downloadProgress 事件回传 */
+  downloadApk(options: { url: string; fileName: string }): Promise<{ path: string; size: number }>;
+  cancelDownload(): Promise<void>;
+  installApk(options: { path: string }): Promise<void>;
+
   /** 通用 HTTP：WebDAV 同步用，绕过 WebView 的 CORS 限制 */
   httpRequest(options: {
     url: string;
@@ -106,6 +111,10 @@ export interface ReadAloudPlugin {
   addListener(event: 'finished', cb: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'voices', cb: (d: { voices: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'error', cb: (d: { message: string }) => void): Promise<PluginListenerHandle>;
+  addListener(
+    event: 'downloadProgress',
+    cb: (d: { progress?: number; loaded?: number; total?: number; cancelled?: boolean }) => void,
+  ): Promise<PluginListenerHandle>;
 }
 
 export const ReadAloud = registerPlugin<ReadAloudPlugin>('ReadAloud');

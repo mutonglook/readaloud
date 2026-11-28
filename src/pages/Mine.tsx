@@ -3,6 +3,7 @@ import { useLibrary } from '../store/useLibrary';
 import { useSettings } from '../store/useSettings';
 import { ACCEPT_ATTR, FORMAT_HINT, isSupported } from '../lib/formats';
 import { pickBookFiles } from '../lib/tts/native';
+import { APP_VERSION } from '../lib/version';
 import {
   IconChevron,
   IconHeadphone,
@@ -17,9 +18,10 @@ interface MineProps {
   onOpenSettings: () => void;
   onOpenBook: (id: string) => void;
   onToast: (msg: string) => void;
+  onOpenUpdate: () => void;
 }
 
-export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
+export function Mine({ onOpenSettings, onOpenBook, onToast, onOpenUpdate }: MineProps) {
   const { books, progress, importFile, refresh } = useLibrary();
   const tts = useSettings((s) => s.tts);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -39,7 +41,7 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
       .sort((a, b) => (b.lastReadAt ?? 0) - (a.lastReadAt ?? 0))[0];
   }, [books, progress]);
 
-  const providerLabel = tts.provider === 'native' ? '离线系统语音' : '在线 AI 语音';
+  const providerLabel = '离线系统语音';
 
   const pickFiles = async () => {
     try {
@@ -134,7 +136,7 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
             <IconHeadphone size={20} />
           </span>
           <b>听书</b>
-          <span>{tts.provider === 'native' ? '离线' : '在线'}</span>
+          <span>离线</span>
         </button>
         <button className="me__quad-item" onClick={() => void pickFiles()}>
           <span className="me__quad-ico me__quad-ico--success">
@@ -166,9 +168,9 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
           <span className="mrow__value">纯本地</span>
           <IconChevron size={14} />
         </button>
-        <button className="mrow" onClick={() => onToast('听书阁 v1.6.0 · 界面优化版 · 本地离线阅读器')}>
-          <span className="mrow__label">关于听书阁</span>
-          <span className="mrow__value">v1.6.0</span>
+        <button className="mrow" onClick={onOpenUpdate}>
+          <span className="mrow__label">关于 / 检查更新</span>
+          <span className="mrow__value">v{APP_VERSION}</span>
           <IconChevron size={14} />
         </button>
       </div>

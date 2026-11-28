@@ -313,3 +313,207 @@
 .rd__tool {
   line-height: 1.5;
 }
+
+/* =====================  v1.7.0 新增：云端更新弹层  ===================== */
+.upd-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(3px);
+}
+.upd-sheet {
+  width: 100%;
+  max-width: 480px;
+  max-height: 82vh;
+  overflow-y: auto;
+  background: var(--app-bg);
+  color: var(--app-text);
+  border-radius: 20px 20px 0 0;
+  padding: 4px 18px calc(20px + env(safe-area-inset-bottom));
+  animation: sheetUp 0.28s var(--ease-out);
+}
+.upd-sheet__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 0 10px;
+  border-bottom: 1px solid var(--app-line);
+}
+.upd-sheet__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.upd-sheet__body {
+  padding: 14px 0;
+}
+.upd-current {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  color: var(--app-text-2);
+}
+.upd-current b {
+  color: var(--app-text);
+  font-size: 15px;
+}
+.upd-steps {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 18px 0;
+}
+.upd-step {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--app-text-3);
+}
+.upd-step:not(:last-child)::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--app-line-strong);
+  margin-left: 4px;
+}
+.upd-step__dot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--app-bg-sink);
+  color: var(--app-text-3);
+  font-size: 11px;
+  font-weight: 700;
+}
+.upd-step.done .upd-step__dot {
+  background: var(--brand-ink);
+  color: var(--brand-on);
+}
+.upd-step.active {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+.upd-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0 16px;
+}
+.upd-progress__bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--app-bg-sink);
+  overflow: hidden;
+}
+.upd-progress__fill {
+  height: 100%;
+  border-radius: 4px;
+  background: var(--brand-ink);
+  transition: width 0.2s var(--ease);
+}
+.upd-progress__text {
+  width: 42px;
+  text-align: right;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--app-text-2);
+}
+.upd-info {
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--app-bg-soft);
+}
+.upd-info__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--app-text-2);
+  padding: 3px 0;
+}
+.upd-info__row b {
+  color: var(--brand-ink);
+  font-size: 15px;
+}
+.upd-info__label {
+  font-size: 12px;
+  color: var(--app-text-3);
+  margin: 8px 0 4px;
+}
+.upd-info__changelog pre {
+  margin: 0;
+  font-family: inherit;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--app-text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.upd-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 16px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--app-bg-soft);
+  color: var(--app-text-2);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.upd-message--error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.upd-message--available,
+.upd-message--downloaded,
+.upd-message--installed {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.upd-tip {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--app-text-3);
+}
+.upd-sheet__actions {
+  display: flex;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-line);
+}
+.upd-sheet__actions > button {
+  flex: 1;
+  margin-top: 0;
+  min-height: 44px;
+}
+.upd-primary {
+  height: 44px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--brand-ink);
+  background: var(--brand-ink);
+  color: var(--brand-on);
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

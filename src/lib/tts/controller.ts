@@ -1,7 +1,6 @@
 import type { Book, SpeakPosition, TtsSettings } from '../../types';
 import type { SpeakResult, TtsEngine } from './engine';
 import { WebSpeechEngine } from './webSpeech';
-import { OnlineTtsEngine } from './online';
 import { ReadAloud, isNative } from './native';
 import { buildChapterQueue, positionToIndex, type Utterance } from './queue';
 
@@ -14,8 +13,8 @@ export interface PlayerState {
   sentenceIndex: number;
   currentText: string;
   chapterTitle: string;
-  /** 当前模式：原生后台朗读 / 在线 AI 语音 / 浏览器内置 */
-  mode: 'native' | 'online' | 'web';
+  /** 当前模式：原生后台朗读 / 浏览器内置（v1.7 起朗读完全离线） */
+  mode: 'native' | 'web';
   error: string | null;
 }
 
@@ -49,7 +48,6 @@ export class SpeechController {
   private index = 0;
 
   private webEngine = new WebSpeechEngine();
-  private onlineEngine: OnlineTtsEngine | null = null;
   private settings: TtsSettings | null = null;
 
   /** 递增令牌：每次 stop/pause/seek 都让旧循环作废 */
@@ -57,8 +55,6 @@ export class SpeechController {
 
   private nativeReady = false;
   private nativeBound = false;
-  /** 在线语音连不上时临时改用离线朗读，用户改设置后自动解除 */
-  private forceNative = false;
 
   getState(): PlayerState {
     return this.state;
@@ -93,34 +89,19 @@ export class SpeechController {
 
   applySettings(settings: TtsSettings) {
     this.settings = settings;
-    this.forceNative = false;
-    this.onlineEngine?.updateConfig({
-      baseUrl: settings.onlineBaseUrl,
-      apiKey: settings.onlineApiKey,
-      model: settings.onlineModel,
-      voice: settings.onlineVoice,
-    });
     this.emit({ mode: this.pickMode() });
   }
 
   private pickMode(): PlayerState['mode'] {
-    const provider = this.settings?.provider ?? 'native';
-    if (this.forceNative && this.nativeReady) return 'native';
-    if (provider === 'online') return 'online';
+    // v1.7 起朗读完全离线：原生壳用系统 TTS，浏览器用 Web Speech，均不经过网络。
     return isNative() && this.nativeReady ? 'native' : 'web';
   }
 
+  /**
+   * 预热原生 TTS，缩短首句延迟。
+   * 仅在原生环境且尚未就绪时初始化，避免重复唤醒后台服务。
+   */
   async warmup(): Promise<void> {
-    if (!this.onlineEngine) {
-      this.onlineEngine = new OnlineTtsEngine({
-        baseUrl: this.settings?.onlineBaseUrl ?? '',
-        apiKey: this.settings?.onlineApiKey ?? '',
-        model: this.settings?.onlineModel ?? 'tts-1',
-        voice: this.settings?.onlineVoice ?? 'alloy',
-      });
-    }
-
-    // 原生引擎可能晚于首帧就绪（首次调用时返回 false），这里允许重试一次
     if (isNative() && !this.nativeReady) {
       try {
         const res = await ReadAloud.initialize();
@@ -212,6 +193,8 @@ export class SpeechController {
         pitch: this.settings.pitch,
         voice: this.settings.nativeVoice || undefined,
         engine: this.settings.nativeEngine || undefined,
+        keepAwake: this.settings.keepAwake !== false,
+        pauseScale: this.settings.pauseScale ?? 1,
       });
       this.playing = true;
       this.emit({ playing: true, error: null });
@@ -246,7 +229,6 @@ export class SpeechController {
 
   private async haltEngines() {
     await this.webEngine.stop().catch(() => undefined);
-    await this.onlineEngine?.stop().catch(() => undefined);
   }
 
   async nextSentence() {
@@ -363,11 +345,6 @@ export class SpeechController {
         return;
       }
 
-      // 在线模式预取下一句，减少停顿
-      if (engine.kind === 'online' && this.queue[this.index + 1]) {
-        void (engine as OnlineTtsEngine).prefetch(this.queue[this.index + 1].text);
-      }
-
       let result: SpeakResult = 'done';
       try {
         result = await engine.speak({
@@ -377,56 +354,36 @@ export class SpeechController {
           voice: this.currentVoice(),
         });
       } catch (err) {
-        const message = (err as Error).message || '语音朗读失败';
-        const provider = this.settings?.provider;
-        // 在线语音连不上时自动退回离线朗读：用户要的是「能听」，不是一句报错
-        if (provider === 'online' && isNative() && this.nativeReady && this.book) {
-          this.forceNative = true;
-          this.emit({ mode: 'native' });
-          try {
-            await ReadAloud.loadQueue({
-              queue: this.queue.map((x) => x.text),
-              startIndex: this.index,
-              title: this.book.title,
-              subtitle: this.state.chapterTitle,
-            });
-            await this.playNative();
-            this.emit({ error: `${message}，已自动改用离线朗读` });
-          } catch (e) {
-            this.playing = false;
-            this.emit({ playing: false, error: (e as Error).message || message });
-          }
-          return;
-        }
         this.playing = false;
-        this.emit({ playing: false, error: message });
+        this.emit({ playing: false, error: (err as Error).message || '语音朗读失败' });
         return;
       }
 
       if (token !== this.token || !this.playing || result === 'cancelled') return;
 
+      const prevParagraph = u.paragraphIndex;
       this.index++;
       if (this.index >= this.queue.length) {
         await this.advanceChapterFromJs(token);
         return;
       }
-      if (this.settings?.gapMs) await sleep(this.settings.gapMs);
+      // 段落切换时给更长的自然停顿，句内用较短间隔
+      const nextU = this.queue[this.index];
+      const crossParagraph = nextU && nextU.paragraphIndex !== prevParagraph;
+      const gap = crossParagraph
+        ? Math.max(this.settings?.gapMs ?? 180, this.settings?.paragraphGapMs ?? 320)
+        : (this.settings?.gapMs ?? 0);
+      if (gap) await sleep(gap);
     }
   }
 
-  /** 当前引擎该用哪个音色 */
+  /** 当前引擎该用哪个离线音色 */
   private currentVoice(): string | undefined {
-    const s = this.settings;
-    if (!s) return undefined;
-    if (s.provider === 'online') return s.onlineVoice;
-    return s.nativeVoice || undefined;
+    return this.settings?.nativeVoice || undefined;
   }
 
   private pickEngine(): TtsEngine | null {
-    const provider = this.settings?.provider;
-    if (!this.forceNative) {
-      if (provider === 'online') return this.onlineEngine;
-    }
+    // v1.7 起 JS 循环只走浏览器内置离线语音；原生朗读由 playNative 处理。
     return this.webEngine;
   }
 
@@ -447,21 +404,10 @@ export class SpeechController {
     return true;
   }
 
-  /** 设置页试听：用当前引擎念一小段，不进入播放队列 */
+  /** 设置页试听：用当前离线引擎念一小段，不进入播放队列 */
   async preview(text: string): Promise<void> {
     await this.warmup();
     const s = this.settings;
-
-    if (s?.provider === 'online' && this.onlineEngine) {
-      await this.onlineEngine.prepare();
-      await this.onlineEngine.speak({
-        text,
-        rate: s.rate,
-        pitch: s.pitch,
-        voice: s.onlineVoice,
-      });
-      return;
-    }
 
     // 离线朗读：原生壳里必须交给系统 TTS 服务念。
     // WebView 没有 speechSynthesis，之前这一步落在 Web Speech 上，必然报「当前环境不支持语音朗读」。

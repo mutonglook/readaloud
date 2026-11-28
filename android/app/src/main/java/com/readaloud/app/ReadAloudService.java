@@ -69,6 +69,10 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
     public static String chapterTitle = "";
     /** 试听用的一次性文本，不进队列、不推进进度 */
     public static String previewText = null;
+    /** 是否需要在朗读期间保持唤醒（用户可关以省电） */
+    public static boolean keepAwake = true;
+    /** 标点停顿强度：句间根据句末标点额外留白，让朗读更有节奏 */
+    public static float pauseScale = 1f;
     private static Listener listener = null;
     /** 缓存的音色列表：插件晚于服务初始化时也要能补发，否则前端永远拿不到音色 */
     private static String lastVoicesJson = "[]";
@@ -97,6 +101,10 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
     private final Handler main = new Handler(Looper.getMainLooper());
     private Runnable watchdog;
     private MediaSessionCompat session;
+    /** 缓存当前音色对象，避免每句朗读都遍历 getVoices()，显著降低首句延迟与 CPU 占用 */
+    private Voice cachedVoice = null;
+    private String cachedVoiceId = null;
+    private String cachedEnginePkg = null;
 
     // ---------------- 生命周期 ----------------
 
@@ -106,6 +114,7 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
 
     /** 绑定 JS 侧监听，并立刻把已缓存的音色补发一次 */
     public static void setListener(Listener l) {
+        if (l != null && l == listener) return; // v1.7：同一个 listener 重复绑定时直接跳过
         listener = l;
         if (l != null && lastVoicesJson != null) {
             l.onVoices(lastVoicesJson);
@@ -171,7 +180,9 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
 
         String action = intent != null && intent.getAction() != null ? intent.getAction() : CMD_LOAD;
         handle(action);
-        return START_STICKY;
+        // v1.7：不再让系统被杀后自动重启服务（没在朗读时重启纯属耗电）。
+        // 前台朗读期间系统会因前台服务而保活，暂停/停止后由用户操作重新拉起。
+        return START_NOT_STICKY;
     }
 
     @Override
@@ -198,6 +209,9 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         ttsFailed = false;
         languageOk = true;
         lastVoicesJson = "[]";
+        cachedVoice = null;
+        cachedVoiceId = null;
+        cachedEnginePkg = null;
         super.onDestroy();
     }
 
@@ -305,6 +319,9 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
 
         enginePkg = next;
         lastVoicesJson = "[]";
+        cachedVoice = null;
+        cachedVoiceId = null;
+        cachedEnginePkg = null;
         ttsReady = false;
         ttsFailed = false;
         stopSpeaking();
@@ -543,6 +560,7 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         }
 
         applyVoiceAndTempo();
+        if (wakeLock != null) renewWakeLock(); // 仅在本次朗读确实持有唤醒锁时续期
 
         String uttId = "u" + (utteranceSeq++);
         Bundle params = new Bundle();
@@ -552,6 +570,7 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         if (r != TextToSpeech.SUCCESS) {
             emitError("语音引擎拒绝朗读，可能是音色不可用");
             playing = false;
+            releaseWakeLock(); // v1.7：失败也要释放唤醒锁，避免持锁 1 小时耗电
             emitState();
             return;
         }
@@ -584,17 +603,24 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         try {
             tts.setSpeechRate(clamp(rate, 0.3f, 2.5f));
             tts.setPitch(clamp(pitch, 0.5f, 2f));
-            if (voiceId != null && !voiceId.isEmpty()) {
+            if (voiceId == null || voiceId.isEmpty()) return;
+            // 音色或引擎变化时重新解析一次，其余句子直接命中缓存
+            if (cachedVoice == null || !voiceId.equals(cachedVoiceId)
+                    || (enginePkg != null && !enginePkg.equals(cachedEnginePkg))) {
+                cachedVoiceId = voiceId;
+                cachedEnginePkg = enginePkg;
+                cachedVoice = null;
                 Set<Voice> voices = tts.getVoices();
                 if (voices != null) {
                     for (Voice v : voices) {
                         if (v.getName().equals(voiceId)) {
-                            tts.setVoice(v);
+                            cachedVoice = v;
                             break;
                         }
                     }
                 }
             }
+            if (cachedVoice != null) tts.setVoice(cachedVoice);
         } catch (Exception e) {
             Log.w(TAG, "applyVoiceAndTempo failed", e);
         }
@@ -629,11 +655,21 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         }
     }
 
-    private void onUtteranceDone(String utteranceId) {
-        clearWatchdog();
-        // 试听音频结束，不推进队列
-        if (utteranceId != null && utteranceId.startsWith("pv")) return;
-        if (!playing) return;
+    /** 按句末标点决定自然的额外停顿（毫秒） */
+    private int naturalPauseMs(int utteranceIndex) {
+        if (utteranceIndex < 0 || utteranceIndex >= QUEUE.size()) return 0;
+        String s = QUEUE.get(utteranceIndex).trim();
+        if (s.isEmpty()) return 0;
+        char last = s.charAt(s.length() - 1);
+        int base;
+        if (last == '。' || last == '！' || last == '？' || last == '.' || last == '!' || last == '?') base = 180;
+        else if (last == '；' || last == ';' || last == '：' || last == ':') base = 130;
+        else if (last == '，' || last == ',' || last == '、' || last == '—') base = 80;
+        else base = 40;
+        return (int) (base * clamp(pauseScale, 0.6f, 1.6f));
+    }
+
+    private void advanceWithNaturalPause() {
         index++;
         if (index >= QUEUE.size()) {
             playing = false;
@@ -642,8 +678,18 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
             updateNotification();
             emitState();
         } else {
-            speakCurrent();
+            int pause = naturalPauseMs(index - 1);
+            if (pause > 0) main.postDelayed(this::speakCurrent, pause);
+            else speakCurrent();
         }
+    }
+
+    private void onUtteranceDone(String utteranceId) {
+        clearWatchdog();
+        // 试听音频结束，不推进队列
+        if (utteranceId != null && utteranceId.startsWith("pv")) return;
+        if (!playing) return;
+        advanceWithNaturalPause();
     }
 
     private void onUtteranceError(String utteranceId, String message) {
@@ -660,6 +706,7 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
                 if (index < QUEUE.size()) speakCurrent();
                 else {
                     playing = false;
+                    releaseWakeLock(); // v1.7：朗读结束释放唤醒锁
                     emitFinished();
                     emitState();
                 }
@@ -680,16 +727,31 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
     // ---------------- 电源 ----------------
 
     private void acquireWakeLock() {
+        if (!keepAwake) return; // 用户关闭了保持唤醒，不持锁以省电
         if (wakeLock != null && wakeLock.isHeld()) return;
         try {
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             if (pm == null) return;
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "readaloud:tts");
             wakeLock.setReferenceCounted(false);
-            wakeLock.acquire(60 * 60 * 1000L);
+            // v1.7：超时从 1 小时缩到 10 分钟，且每次朗读推进都会 reacquire 续期，
+            // 暂停/读完/出错立即释放，避免异常情况下长时间耗电。
+            wakeLock.acquire(10 * 60 * 1000L);
         } catch (Exception e) {
             Log.w(TAG, "wakeLock failed", e);
         }
+    }
+
+    /** 每读一句续期一次唤醒锁，保证长章节不断音，同时不会永久持有 */
+    private void renewWakeLock() {
+        if (wakeLock != null && wakeLock.isHeld()) {
+            try {
+                wakeLock.release();
+            } catch (Exception ignored) {
+            }
+            wakeLock = null;
+        }
+        acquireWakeLock();
     }
 
     private void releaseWakeLock() {

@@ -101,13 +101,74 @@ export interface TtsSettings {
   nativeVoice: string;
   rate: number;
   pitch: number;
-  /** 在线语音：OpenAI 兼容 /v1/audio/speech */
+  /** 在线语音字段：保留以兼容旧设置数据，v1.7 起朗读完全离线，UI 不再暴露 */
   onlineBaseUrl: string;
   onlineApiKey: string;
   onlineModel: string;
   onlineVoice: string;
   /** 每段朗读间隔，毫秒 */
   gapMs: number;
+  /** 句内标点停顿强度 0.6 ~ 1.6，越大停顿越明显（自然度） */
+  pauseScale: number;
+  /** 段落之间的额外停顿，毫秒 */
+  paragraphGapMs: number;
+  /** 优先选用本地离线音色，避免系统返回需联网的音色 */
+  preferLocalVoice: boolean;
+  /** 朗读时保持屏幕常亮（后台朗读按需持有 WakeLock） */
+  keepAwake: boolean;
+}
+
+/** 云端更新配置 */
+export interface UpdateSettings {
+  /** 是否自动检查更新 */
+  autoCheck: boolean;
+  /** 自动检查间隔（小时） */
+  intervalHours: number;
+  /** 仅 WiFi 下下载 */
+  wifiOnly: boolean;
+  /** 上次检查时间（毫秒时间戳） */
+  lastCheckAt?: number;
+  /** 用户忽略的版本，不再重复提示 */
+  ignoredVersion?: string;
+  /** 自定义更新源（GitHub releases API 地址），空 = 默认仓库 */
+  sourceUrl: string;
+}
+
+/** 发现的新版本信息 */
+export interface UpdateInfo {
+  version: string;
+  versionCode: number;
+  changelog: string;
+  downloadUrl: string;
+  fileName: string;
+  size: number;
+  publishedAt: string;
+  /** 是否需要强制更新（主版本不兼容） */
+  mandatory: boolean;
+}
+
+/** 更新流程阶段 */
+export type UpdateStage =
+  | 'idle'
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'downloaded'
+  | 'installing'
+  | 'installed'
+  | 'error'
+  | 'up-to-date'
+  | 'unsupported';
+
+export interface UpdateState {
+  stage: UpdateStage;
+  info: UpdateInfo | null;
+  /** 0 ~ 100，检查/下载/安装通用进度 */
+  progress: number;
+  /** 阶段说明文字 */
+  message: string;
+  /** 错误码，便于分类提示 */
+  errorCode?: 'network' | 'download' | 'install' | 'version' | 'unknown';
 }
 
 /** 云同步：目前只做 WebDAV 协议（坚果云 / 群晖 / Nextcloud 都支持） */
