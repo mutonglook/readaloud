@@ -113,7 +113,7 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
       {/* 四宫格快捷入口 */}
       <div className="me__quad">
         <button className="me__quad-item" onClick={() => onToast(`书架共 ${stats.total} 本，去书架页签查看`)}>
-          <span className="me__quad-ico" style={{ background: '#fff1ea', color: '#ff5a1f' }}>
+          <span className="me__quad-ico me__quad-ico--brand">
             <IconShelf size={20} />
           </span>
           <b>我的书架</b>
@@ -123,21 +123,21 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
           className="me__quad-item"
           onClick={() => (lastRead ? onOpenBook(lastRead.id) : onToast('还没有在读的书'))}
         >
-          <span className="me__quad-ico" style={{ background: '#eef3ff', color: '#4a72c9' }}>
+          <span className="me__quad-ico me__quad-ico--info">
             <IconBookOpen size={20} />
           </span>
           <b>在读</b>
           <span>{stats.reading} 本</span>
         </button>
         <button className="me__quad-item" onClick={onOpenSettings}>
-          <span className="me__quad-ico" style={{ background: '#f0ecff', color: '#7a63c4' }}>
+          <span className="me__quad-ico me__quad-ico--violet">
             <IconHeadphone size={20} />
           </span>
           <b>听书</b>
           <span>{tts.provider === 'native' ? '离线' : '在线'}</span>
         </button>
         <button className="me__quad-item" onClick={() => void pickFiles()}>
-          <span className="me__quad-ico" style={{ background: '#eaf6ee', color: '#3f8a5c' }}>
+          <span className="me__quad-ico me__quad-ico--success">
             <IconUpload size={20} />
           </span>
           <b>导入</b>
@@ -166,9 +166,9 @@ export function Mine({ onOpenSettings, onOpenBook, onToast }: MineProps) {
           <span className="mrow__value">纯本地</span>
           <IconChevron size={14} />
         </button>
-        <button className="mrow" onClick={() => onToast('听书阁 v1.5.0 · 本地离线阅读器')}>
+        <button className="mrow" onClick={() => onToast('听书阁 v1.6.0 · 界面优化版 · 本地离线阅读器')}>
           <span className="mrow__label">关于听书阁</span>
-          <span className="mrow__value">v1.5.0</span>
+          <span className="mrow__value">v1.6.0</span>
           <IconChevron size={14} />
         </button>
       </div>

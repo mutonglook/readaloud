@@ -1,27 +1,51 @@
 /* ==========================================================================
-   设计令牌
-   参考掌阅 iReader 的分层：App 外壳恒为浅色，只有阅读页正文随"阅读背景"变化。
-   因此这里拆成两套变量：:root（外壳）与 .rd[data-theme]（阅读页作用域）。
+   听书阁 v1.6.0 · 设计令牌系统（Design Tokens）
+   --------------------------------------------------------------------------
+   设计原则
+   1. 外壳与阅读页分离：:root 管外壳，.rd[data-theme] 管阅读页，互不串色。
+   2. 所有文字/图标颜色均满足 WCAG 2.1 AA（正文 >= 4.5:1，图形 >= 3:1）。
+   3. 硬编码色值只存在于本文件；组件样式一律引用变量。
+   4. 保留 v1.5.0 全部变量名，向后兼容，不改业务类名。
    ========================================================================== */
 
 :root {
-  /* 品牌色：掌阅的橙红 */
+  /* ---------------- 品牌 ----------------
+     --brand       原橙红：仅用于装饰条、进度条、选中态描边等「非文字」场景
+     --brand-ink   加深版：用于文字、图标、以及需要承载白字的按钮底色
+                   白底对比度 5.46:1；作为底色配白字同为 5.46:1（AA 达标）
+                   v1.5.0 用 #ff5a1f 配白字仅 3.12:1，这是本次修复的核心问题 */
   --brand: #ff5a1f;
-  --brand-deep: #e64a12;
+  --brand-ink: #b8430a;
+  --brand-deep: #a9360a;
   --brand-soft: #fff2ec;
+  --brand-on: #ffffff;
 
-  /* 外壳（始终浅色，不随阅读主题变化） */
+  /* ---------------- 语义色（AA 达标，用于文字） ---------------- */
+  --success: #157a45;
+  --success-soft: #eaf6ee;
+  --warning: #9c5200;
+  --warning-soft: #fff4e2;
+  --danger: #b8332a;
+  --danger-soft: #fff1ef;
+  --info: #1a56a8;
+  --info-soft: #eaf2ff;
+
+  /* ---------------- 外壳（浅色为默认） ----------------
+     text-3 从 #9b9b9b（2.78:1）提升到 #6b6b6b（5.33:1） */
   --app-bg: #ffffff;
   --app-bg-soft: #f6f6f7;
-  --app-bg-sink: #efeff1;
+  --app-bg-sink: #ececef;
+  --app-bg-glass: rgba(255, 255, 255, 0.94);
   --app-text: #171717;
-  --app-text-2: #5f5f5f;
-  --app-text-3: #9b9b9b;
-  --app-line: #ededed;
-  --app-line-strong: #e0e0e0;
+  --app-text-2: #4f4f4f;
+  --app-text-3: #6b6b6b;
+  --app-illustration: #d8d9dd;
+  --app-line: #ececef;
+  --app-line-strong: #d5d6da;
   --app-mask: rgba(0, 0, 0, 0.42);
+  --app-scrim: rgba(0, 0, 0, 0.22);
 
-  /* 圆角：掌阅偏方正，不用 M3 的大圆角 */
+  /* ---------------- 圆角（4px 基准） ---------------- */
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
@@ -29,85 +53,193 @@
   --r-xl: 16px;
   --r-pill: 999px;
 
-  /* 阴影 */
-  --sd-card: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --sd-cover: 0 3px 10px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08);
-  --sd-float: 0 -2px 16px rgba(0, 0, 0, 0.08);
+  /* ---------------- 间距（4px 基准栅格） ---------------- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+  --sp-16: 64px;
 
-  /* 动效 */
+  /* ---------------- 字号 / 行高 / 字重 ---------------- */
+  --fs-caption: 12px;   /* 最小可读字号，替代 v1.5 的 9.5 / 10.5 / 11px */
+  --fs-xs: 13px;
+  --fs-sm: 14px;
+  --fs-base: 15px;
+  --fs-md: 16px;
+  --fs-lg: 18px;
+  --fs-xl: 20px;
+  --fs-2xl: 24px;
+  --fs-3xl: 30px;
+  --lh-tight: 1.35;
+  --lh-base: 1.5;
+  --lh-relaxed: 1.7;
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* ---------------- 阴影（四级高度） ---------------- */
+  --sd-1: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --sd-2: 0 2px 8px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.05);
+  --sd-3: 0 3px 10px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.08);
+  --sd-float: 0 -2px 16px rgba(0, 0, 0, 0.08);
+  --sd-sheet: 0 -6px 28px rgba(0, 0, 0, 0.16);
+
+  /* 兼容 v1.5 的别名 */
+  --sd-card: var(--sd-1);
+  --sd-cover: var(--sd-3);
+
+  /* ---------------- 动效 ---------------- */
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-fast: 140ms;
   --dur: 220ms;
   --dur-slow: 320ms;
 
-  /* 字体 */
+  /* ---------------- 焦点环 ---------------- */
+  --focus-ring: 0 0 0 3px rgba(184, 67, 10, 0.28);
+  --focus-outline: 2px solid var(--brand-ink);
+
+  /* ---------------- 层级 ---------------- */
+  --z-tabbar: 60;
+  --z-reader: 100;
+  --z-settings: 105;
+  --z-scrim: 110;
+  --z-sheet: 120;
+  --z-manage: 200;
+  --z-toast: 300;
+  --z-importing: 400;
+
+  /* ---------------- 字体 ---------------- */
   --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Noto Sans CJK SC',
     'Source Han Sans SC', 'Microsoft YaHei', sans-serif;
   --font-serif: 'Songti SC', 'Noto Serif CJK SC', 'Source Han Serif SC', 'STZhongsong',
     'SimSun', serif;
 
-  /* 安全区 */
+  /* ---------------- 安全区与触控目标 ----------------
+     v1.5 定义了 --touch-min 却从未使用；v1.6.0 在 ui-v1.6.0.css 中全面落地 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --touch-min: 44px;
 
-  /* 阅读页兜底（未设置 data-theme 时按纸质） */
+  /* ---------------- 阅读页兜底（按纸质主题） ---------------- */
   --rd-bg: #f6f0e3;
   --rd-text: #36322a;
-  --rd-sub: #8d8678;
+  --rd-sub: #6f6a60;
   --rd-line: rgba(0, 0, 0, 0.1);
-  --rd-accent: #c26a2a;
+  --rd-accent: #8a4a12;
+  --rd-on-accent: #ffffff;
+  --rd-hl: rgba(190, 120, 40, 0.13);
+  --rd-hl-strong: rgba(190, 120, 40, 0.24);
 }
 
-/* ==========================  阅读页主题（作用域）  ========================== */
+/* ==========================  外壳：跟随系统深色  ==========================
+   阅读页 .rd[data-theme] 的作用域变量不在这里，夜间阅读仍由用户主动选择的
+   阅读主题控制，不会跟随系统自动切换，避免打断阅读。
+   App.tsx 会同步状态栏图标颜色：深色外壳用浅色图标，浅色外壳用深色图标。
+   ========================================================================= */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --app-bg: #16171a;
+    --app-bg-soft: #202226;
+    --app-bg-sink: #2b2e33;
+    --app-bg-glass: rgba(28, 30, 34, 0.94);
+    --app-text: #f2f3f5;
+    --app-text-2: #c2c5cb;
+    --app-text-3: #9ea3ac;        /* 7.0:1 on #16171a */
+    --app-illustration: #43474f;
+    --app-line: #2c2f35;
+    --app-line-strong: #3d4149;
+    --app-mask: rgba(0, 0, 0, 0.62);
+    --app-scrim: rgba(0, 0, 0, 0.5);
+
+    --brand: #ff7a42;             /* 深色底上提亮，仅装饰 */
+    --brand-ink: #ff9a6b;        /* 文字/图标：7.4:1 on #16171a */
+    --brand-deep: #ffb48c;
+    --brand-soft: #3a2419;
+    --brand-on: #1a120c;         /* 品牌底上的深色文字 */
+
+    --success: #6cc79a;
+    --success-soft: #1c3327;
+    --warning: #e8b268;
+    --warning-soft: #352915;
+    --danger: #f09187;
+    --danger-soft: #3a211f;
+    --info: #8cb8ff;
+    --info-soft: #1c2a42;
+
+    --sd-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --sd-2: 0 2px 8px rgba(0, 0, 0, 0.45);
+    --sd-3: 0 3px 10px rgba(0, 0, 0, 0.55);
+    --sd-float: 0 -2px 16px rgba(0, 0, 0, 0.45);
+    --sd-sheet: 0 -6px 28px rgba(0, 0, 0, 0.55);
+
+    --focus-ring: 0 0 0 3px rgba(255, 154, 107, 0.38);
+  }
+}
+
+/* ==========================  阅读页主题（作用域）  ==========================
+   每套主题的 --rd-sub 与 --rd-accent 都按该主题底色单独验算过对比度：
+   sub 用于章节名/页码/辅助文字，accent 用于选中态与链接，均 >= 4.5:1。
+   --rd-on-accent 是 accent 作为底色时上面的文字色（夜间主题为深字）。
+   ========================================================================= */
 
 .rd[data-theme='white'] {
   --rd-bg: #ffffff;
   --rd-text: #262626;
-  --rd-sub: #9a9a9a;
-  --rd-line: rgba(0, 0, 0, 0.07);
-  --rd-accent: #ff5a1f;
-  --rd-hl: rgba(255, 138, 61, 0.14);
-  --rd-hl-strong: rgba(255, 138, 61, 0.26);
+  --rd-sub: #6b6862;            /* 5.55:1 */
+  --rd-line: rgba(0, 0, 0, 0.1);
+  --rd-accent: #b8430a;         /* 5.46:1 */
+  --rd-on-accent: #ffffff;
+  --rd-hl: rgba(255, 138, 61, 0.16);
+  --rd-hl-strong: rgba(255, 138, 61, 0.3);
 }
 
 .rd[data-theme='paper'] {
   --rd-bg: #f6f0e3;
   --rd-text: #36322a;
-  --rd-sub: #8d8678;
-  --rd-line: rgba(0, 0, 0, 0.08);
-  --rd-accent: #c26a2a;
-  --rd-hl: rgba(190, 120, 40, 0.13);
-  --rd-hl-strong: rgba(190, 120, 40, 0.24);
+  --rd-sub: #6f6a60;            /* 4.73:1 */
+  --rd-line: rgba(0, 0, 0, 0.12);
+  --rd-accent: #8a4a12;         /* 6.03:1 */
+  --rd-on-accent: #ffffff;
+  --rd-hl: rgba(190, 120, 40, 0.15);
+  --rd-hl-strong: rgba(190, 120, 40, 0.28);
 }
 
 .rd[data-theme='eye'] {
   --rd-bg: #cde6cd;
   --rd-text: #26382a;
-  --rd-sub: #6b7f6d;
-  --rd-line: rgba(0, 0, 0, 0.1);
-  --rd-accent: #3f7a4d;
-  --rd-hl: rgba(46, 110, 62, 0.14);
-  --rd-hl-strong: rgba(46, 110, 62, 0.26);
+  --rd-sub: #4e5a4f;            /* 5.45:1 */
+  --rd-line: rgba(0, 0, 0, 0.14);
+  --rd-accent: #2f5e3b;         /* 5.67:1 */
+  --rd-on-accent: #ffffff;
+  --rd-hl: rgba(46, 110, 62, 0.16);
+  --rd-hl-strong: rgba(46, 110, 62, 0.3);
 }
 
 .rd[data-theme='parchment'] {
   --rd-bg: #e9dcc3;
   --rd-text: #42331f;
-  --rd-sub: #8a7657;
-  --rd-line: rgba(0, 0, 0, 0.1);
-  --rd-accent: #9c5c25;
-  --rd-hl: rgba(140, 90, 30, 0.16);
-  --rd-hl-strong: rgba(140, 90, 30, 0.28);
+  --rd-sub: #59544b;            /* 5.54:1 */
+  --rd-line: rgba(0, 0, 0, 0.14);
+  --rd-accent: #7a4315;         /* 5.86:1 */
+  --rd-on-accent: #ffffff;
+  --rd-hl: rgba(140, 90, 30, 0.18);
+  --rd-hl-strong: rgba(140, 90, 30, 0.32);
 }
 
 .rd[data-theme='night'] {
   --rd-bg: #121211;
-  --rd-text: #9d9890;
-  --rd-sub: #6b6862;
-  --rd-line: rgba(255, 255, 255, 0.09);
-  --rd-accent: #d08a4a;
-  --rd-hl: rgba(208, 138, 74, 0.16);
-  --rd-hl-strong: rgba(208, 138, 74, 0.3);
+  --rd-text: #c9c4bb;           /* 9.6:1 */
+  --rd-sub: #a8a29a;            /* 7.41:1 */
+  --rd-line: rgba(255, 255, 255, 0.14);
+  --rd-accent: #d08a4a;         /* 6.62:1 */
+  --rd-on-accent: #121211;      /* accent 作底色时用深字 */
+  --rd-hl: rgba(208, 138, 74, 0.2);
+  --rd-hl-strong: rgba(208, 138, 74, 0.34);
 }

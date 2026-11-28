@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import { IconShelf, IconUser } from './Icons';
 
 export type TabKey = 'shelf' | 'mine';
@@ -21,20 +21,43 @@ interface TabBarProps {
 }
 
 export function TabBar({ active, onChange }: TabBarProps) {
+  // WAI-ARIA tablist：左右方向键在页签间移动焦点，Home/End 跳到首尾
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let next = index;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (index + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    else return;
+    e.preventDefault();
+    const key = TABS[next].key;
+    onChange(key);
+    const target = e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next];
+    target?.focus();
+  };
+
   return (
-    <nav className="tabbar" role="tablist">
-      {TABS.map((t) => (
-        <button
-          key={t.key}
-          role="tab"
-          aria-selected={active === t.key}
-          className={`tabbar__item${active === t.key ? ' active' : ''}`}
-          onClick={() => onChange(t.key)}
-        >
-          <i>{t.icon}</i>
-          <span>{t.label}</span>
-        </button>
-      ))}
+    <nav className="tabbar" role="tablist" aria-label="主导航">
+      {TABS.map((t, i) => {
+        const selected = active === t.key;
+        return (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            id={`tab-${t.key}`}
+            aria-controls="app-main"
+            aria-selected={selected}
+            tabIndex={selected ? 0 : -1}
+            className={`tabbar__item${selected ? ' active' : ''}`}
+            onClick={() => onChange(t.key)}
+            onKeyDown={(e) => onKeyDown(e, i)}
+          >
+            <i aria-hidden="true">{t.icon}</i>
+            <span>{t.label}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 }

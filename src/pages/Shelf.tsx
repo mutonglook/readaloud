@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useLibrary } from '../store/useLibrary';
 import type { BookMeta, ShelfView } from '../types';
 import { ACCEPT_ATTR, FORMAT_HINT, isSupported } from '../lib/formats';
@@ -159,6 +159,13 @@ export function Shelf({ onOpen, onToast }: ShelfProps) {
     onOpen(b.id);
   };
 
+  // 书封是 div，键盘下不可达；补上 Enter / Space 激活语义
+  const onCardKeyDown = (e: KeyboardEvent<HTMLDivElement>, b: BookMeta) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    handleOpen(b);
+  };
+
   const selectAll = () => {
     if (selected.size === filtered.length) setSelected(new Set());
     else setSelected(new Set(filtered.map((b) => b.id)));
@@ -274,7 +281,19 @@ export function Shelf({ onOpen, onToast }: ShelfProps) {
 
       {/* 继续阅读：掌阅书架顶部的续读横条 */}
       {recent && !searching && filter === 'all' && !managing && (
-        <div className="recent" onClick={() => onOpen(recent.id)}>
+        <div
+          className="recent"
+          role="button"
+          tabIndex={0}
+          aria-label={`继续阅读《${recent.title}》`}
+          onClick={() => onOpen(recent.id)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onOpen(recent.id);
+            }
+          }}
+        >
           <div className="recent__cover">
             {recent.cover ? <img src={recent.cover} alt="" /> : <span>{recent.title}</span>}
           </div>
@@ -350,8 +369,13 @@ export function Shelf({ onOpen, onToast }: ShelfProps) {
               <div
                 className={`bk${managing && on ? ' picked' : ''}`}
                 key={b.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${b.title}，${metaText(pct, b.author)}`}
+                aria-pressed={managing ? on : undefined}
                 style={{ animationDelay: `${Math.min(i * 22, 240)}ms` }}
                 onClick={() => handleOpen(b)}
+                onKeyDown={(e) => onCardKeyDown(e, b)}
                 onPointerDown={() => startPress(b.id)}
                 onPointerUp={cancelPress}
                 onPointerMove={cancelPress}
@@ -385,7 +409,12 @@ export function Shelf({ onOpen, onToast }: ShelfProps) {
               <div
                 className="row"
                 key={b.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${b.title}，${b.author || '未知作者'}，${pct > 0 ? `${pct}%` : '未读'}`}
+                aria-pressed={managing ? selected.has(b.id) : undefined}
                 onClick={() => handleOpen(b)}
+                onKeyDown={(e) => onCardKeyDown(e, b)}
                 onPointerDown={() => startPress(b.id)}
                 onPointerUp={cancelPress}
                 onPointerMove={cancelPress}

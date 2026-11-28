@@ -148,3 +148,38 @@ jobs:
             3. 首次打开可在空书架点「手边没书？先读个示例」试听朗读效果
 
             这是 debug 签名包，可直接安装；如需上架应用商店，请配置正式签名 Secrets。
+
+      # ---- 免手工打标签的发版通道 ------------------------------------------
+      # 往 main 推送且提交信息含 [release] 时，读取 package.json 的版本号，
+      # 由 gh-release 直接创建该标签并发布 Release（标签不存在时会自动创建）。
+      # 平时正常推 main 仍然只构建、上传 Actions 制品，不会重复发版。
+      - name: Resolve version for marker release
+        id: relver
+        if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release]')
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "tag=v$V" >> "$GITHUB_OUTPUT"
+          echo "Releasing v$V"
+
+      - name: Publish marker release
+        if: steps.relver.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.relver.outputs.tag }}
+          name: 听书阁 ${{ steps.relver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          files: out/*.apk
+          generate_release_notes: true
+          body: |
+            ## 听书阁 ${{ steps.relver.outputs.tag }} · 界面优化版
+            - 对比度全面对齐 WCAG 2.1 AA，品牌色拆分为装饰色与文字色
+            - 外壳跟随系统深色，状态栏图标自动同步
+            - 44px 触控目标、键盘焦点环、方向键导航、减少动效
+            - 消除 12px 以下小字，新增统一设计令牌
+
+            ## 安装说明
+            1. 下载下方 `tingshuge.apk`
+            2. 手机点开安装，如提示「未知来源」，在系统设置里允许本次安装
+            3. 首次打开可在空书架点「手边没书？先读个示例」试听朗读效果
+
+            这是 debug 签名包，可直接安装使用。

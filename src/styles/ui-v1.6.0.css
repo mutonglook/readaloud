@@ -1,0 +1,315 @@
+/* ==========================================================================
+   听书阁 v1.6.0 · UI 优化覆盖层（必须最后一个导入）
+   --------------------------------------------------------------------------
+   依赖顺序：theme.css（令牌） → app.css（组件） → ui-v1.6.0.css（本层）
+   本层只做四件事：
+     1. 修正 app.css 里残留的硬编码色，让外壳真正跟随系统深色
+     2. 全面落地 --touch-min: 44px 触控目标
+     3. 键盘可达：:focus-visible 焦点环 + prefers-reduced-motion
+     4. 字号下限 12px，消除 8.5~11.5px 的不可读小字
+   不改动任何业务类名，不覆盖阅读页主题作用域变量。
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  /* 四宫格装饰色板：独立于品牌色，深色模式另给一套 */
+  --violet-soft: #f1edff;
+  --violet-ink: #6b4bb0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --violet-soft: #2c2242;
+    --violet-ink: #c3a6ff;
+  }
+}
+
+/* ==========================  1. 深色模式修正  ==========================
+   app.css 里这几处是固定色，深色模式下会「白底白字」或几乎不可见。 */
+
+.tabbar {
+  /* 原为 rgba(255,255,255,.97)：深色模式下底部导航会变成一条刺眼白条 */
+  background: var(--app-bg-glass);
+}
+
+.spinner {
+  border-color: var(--app-line-strong);
+  border-top-color: var(--brand-ink);
+}
+
+.font-chip__badge {
+  background: var(--app-bg-sink);
+}
+
+.font-chip.active .font-chip__badge {
+  background: var(--brand-soft);
+}
+
+/* 品牌底上的文字：浅色模式白字，深色模式深字（--brand-on 会自动反相） */
+.empty__cta,
+.bk__sel.on,
+.row__sel.on,
+.manage button.danger {
+  color: var(--brand-on);
+}
+
+/* 原为浅灰底 + 白图标，仅 1.6:1；改成「中灰底 + 反相字」，两种模式都达标 */
+.search__clear {
+  background: var(--app-text-3);
+  color: var(--app-bg);
+}
+
+/* 统计卡是固定橙色渐变，内部元素不应跟随系统深浅色。
+   在卡片作用域内把外壳变量钉回浅色，避免深色模式下按钮变成一块黑斑。 */
+.me__card {
+  --app-bg: #ffffff;
+  --app-bg-soft: #ffffff;
+  --app-text: #171717;
+  --brand-ink: #b8430a;
+  --brand-on: #ffffff;
+}
+
+/* 朗读主按钮底色是 --rd-accent：夜间主题下 accent 是浅橙，必须用深字 */
+.listen__btn.main {
+  color: var(--rd-on-accent);
+}
+
+/* 下面这些「固定深底 + 白字」是刻意为之，深色模式同样正确，保持不动：
+   .toast / .bk__badge / .rd__hint / .me__avatar / .me__card / .rd__dim */
+
+/* 四宫格：把 Mine.tsx 里的内联硬编码色换成语义色板 */
+.me__quad-ico--brand {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.me__quad-ico--info {
+  background: var(--info-soft);
+  color: var(--info);
+}
+.me__quad-ico--violet {
+  background: var(--violet-soft);
+  color: var(--violet-ink);
+}
+.me__quad-ico--success {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* ==========================  2. 键盘焦点可见  ==========================
+   v1.5.0 全局没有 focus 样式，键盘用户完全不知道焦点在哪。 */
+
+:where(button, [role='button'], a, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--focus-outline);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring);
+}
+
+/* 阅读页 / 面板用主题自己的强调色，避免出现亮橙色焦点环破坏沉浸感 */
+:where(.rd, .pset, .toc, .listen) :where(button, [role='button'], input, [tabindex]):focus-visible {
+  outline-color: var(--rd-accent);
+  box-shadow: 0 0 0 3px var(--rd-hl-strong);
+}
+
+/* 搜索框本身是容器，聚焦时高亮整条，而不是给 input 画一个孤立的框 */
+.search:focus-within {
+  box-shadow: inset 0 0 0 2px var(--brand-ink);
+}
+
+.search__input:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
+/* ==========================  3. 减少动效  ========================== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .rd__stream,
+  .rd__flip {
+    transition: none !important;
+  }
+}
+
+/* ==========================  4. 触控目标 >= 44px  ==========================
+   --touch-min 在 v1.5.0 里定义了却从未使用，这里逐类落地。 */
+
+.icon-btn {
+  width: var(--touch-min);
+  height: var(--touch-min);
+}
+
+.sh__top {
+  min-height: calc(54px + var(--safe-top));
+}
+
+.sh__text-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+}
+
+/* 分组行原本固定 40px，装不下 44px 的页签，改成自适应 */
+.sh__bar {
+  height: auto;
+  min-height: 48px;
+}
+
+.sh__tab {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+}
+
+.sh__view {
+  width: var(--touch-min);
+  height: var(--touch-min);
+}
+
+.search__clear {
+  position: relative;
+}
+
+/* 视觉只有 18px，用伪元素把命中区扩到 44×44 */
+.search__clear::after {
+  content: '';
+  position: absolute;
+  inset: -13px;
+  border-radius: 50%;
+}
+
+.empty__cta,
+.empty__link,
+.manage button,
+.me__card-btn,
+.ghost-btn,
+.danger-btn,
+.text-input,
+.guard__btn,
+.engine-item__btn,
+.pset__fontmore {
+  min-height: var(--touch-min);
+}
+
+.empty__link,
+.hint-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+}
+
+.me__quad-item {
+  min-height: var(--touch-min);
+}
+
+.rd__tool,
+.listen__btn,
+.stepper button,
+.segmented button,
+.swatches .swatch,
+.theme-dot__swatch {
+  min-height: var(--touch-min);
+}
+
+.stepper button,
+.stepper span {
+  height: var(--touch-min);
+  line-height: var(--touch-min);
+}
+
+/* 滑块本体细，但拇指命中区靠原生手势，这里只把可见拇指放大到 20px */
+.rd input[type='range']::-webkit-slider-thumb,
+.pset input[type='range']::-webkit-slider-thumb {
+  width: 20px;
+  height: 20px;
+}
+
+/* 可点击卡片：整块都是命中区，补上指针与按压反馈 */
+.bk,
+.row,
+.recent {
+  cursor: pointer;
+}
+
+.bk:active .bk__cover,
+.row:active,
+.recent:active {
+  opacity: 0.84;
+}
+
+@media (hover: hover) {
+  .bk:hover .bk__title,
+  .row:hover .row__title {
+    color: var(--brand-ink);
+  }
+  .mrow:hover,
+  .ghost-btn:hover {
+    background: var(--app-bg-soft);
+  }
+}
+
+/* ==========================  5. 字号下限 12px  ==========================
+   v1.5.0 存在 8.5 / 9 / 9.5 / 10.5 / 11 / 11.5px 的小字，
+   中文在手机上 12px 以下基本不可读。统一抬到字阶，不改布局结构。 */
+
+.tabbar__item,
+.recent__label,
+.bk__meta,
+.me__card-tag,
+.me__quad-item,
+.rd__tool,
+.listen__badge,
+.font-chip__name,
+.voice-chip__desc {
+  font-size: var(--fs-caption);
+}
+
+.recent__sub,
+.row__sub,
+.row__meta,
+.me__ver,
+.rd__foot,
+.rd__prog-top,
+.rd__prog-label,
+.rd__end,
+.toc__idx,
+.listen__err,
+.field__hint,
+.switch-row__hint,
+.guard__state,
+.panel__sub,
+.engine-item__main span,
+.sync-note,
+.pset__fontmore em,
+.theme-dot,
+.mrow__value,
+.field__value {
+  font-size: var(--fs-xs);
+}
+
+/* 封面占位文字受容器尺寸限制，抬到 10px 而非 12px，靠 line-clamp 截断 */
+.recent__cover span,
+.row__cover span {
+  font-size: 10px;
+}
+
+.bk__badge,
+.font-chip__badge {
+  font-size: 11px;
+}
+
+.bk__cover-text {
+  font-size: var(--fs-caption);
+}
+
+/* 12px 的字配 1.5 行高，避免抬字号后行距显得过紧 */
+.tabbar__item,
+.me__quad-item,
+.rd__tool {
+  line-height: 1.5;
+}

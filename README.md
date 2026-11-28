@@ -177,8 +177,11 @@ cd android
 发新版本的完整流程：
 
 ```bash
-git tag v1.5.0 && git push origin v1.5.0
+git tag v1.6.0 && git push origin v1.6.0
 ```
+
+> 也支持不手工打标签：往 `main` 推送时，提交信息里带 `[release]` 即可由流水线读取
+> `package.json` 的版本号自动创建标签并发布 Release（见 `.github/workflows/android.yml`）。
 
 要出**正式签名包**，先在仓库 Settings → Secrets 里配置下面四项，流水线会自动多跑一个 release 步骤：
 
@@ -246,6 +249,13 @@ keytool -genkey -v -keystore release.keystore -alias readaloud \
 
 这份文档是「听书阁」项目的云端主版本，之后的改动都会更新到这里。代码已托管在 GitHub：https://github.com/mutonglook/readaloud ，资料库这边放的是说明文档与可分享的页面。
 
+- **v1.6.0 新增（界面优化）**：
+  - ① **对比度达标**：品牌橙 `#ff5a1f` 配白字只有 3.12:1，不达 WCAG AA。拆成 `--brand`（仅装饰）与 `--brand-ink #b8430a`（文字/按钮底，5.46:1）；辅助灰字从 `#9b9b9b`（2.78:1）抬到 `#6b6b6b`（5.33:1）。5 套阅读主题的章节名、页码、选中态逐套验算到 ≥ 4.5:1。
+  - ② **跟随系统深色**：外壳新增 `@media (prefers-color-scheme: dark)` 全套变量；阅读主题仍由用户手动选，不自动切换以免打断阅读；状态栏图标颜色随外壳深浅自动同步。
+  - ③ **触控目标 44px**：v1.5 定义了 `--touch-min` 却从未使用，本次在图标按钮、筛选页签、视图切换、搜索清除、步进器、分段按钮、色块、底部工具栏等逐类落地，小按钮用伪元素扩命中区。
+  - ④ **键盘与无障碍**：新增全局 `:focus-visible` 焦点环、底部导航方向键 / Home / End 切换、书封与列表行的 Enter / Space 激活、`role`/`aria-selected`/`aria-pressed`/`aria-label` 语义；补 `prefers-reduced-motion` 关闭动效。
+  - ⑤ **字号下限**：消除 8.5 / 9 / 9.5 / 10.5 / 11 / 11.5px 的不可读小字，统一收敛到 12~13px 字阶。
+  - ⑥ **设计令牌化**：新增 `src/styles/theme.css` 统一色彩、字阶、间距、圆角、阴影、动效、层级、安全区；`app.css` 中 65 处硬编码色值改为变量；新增 `src/styles/ui-v1.6.0.css` 作为优化覆盖层，业务类名全部保持不变。
 - **v1.5.0 新增**：
   - ① **翻页动画**：新增仿真翻页（3D 纸张旋转）与覆盖翻页，加上原有平移/无动画/滚动共五档，全部支持手指拖动跟手，松手按位移判定翻页或回弹。
   - ② **ColorOS 适配**：媒体卡片接入（MediaSession + MediaStyle，状态栏/锁屏/控制中心可控制播放）、沉浸式 edge-to-edge（透明双栏 + 挖孔区延伸 + 安全区留白）、导入图书改走系统文件管理（SAF，免存储权限、支持多选）。
@@ -262,4 +272,4 @@ keytool -genkey -v -keystore release.keystore -alias readaloud \
 - **已知限制**：仿真翻页在极低端机（GPU 较弱）上可能掉到 30fps，可在设置里切「平移」或「无动画」；夜间主题下翻页阴影已加深，但 OLED 纯黑背景下仍可能看到渐变边界。
 - **待开发**：MOBI / AZW3、账号体系与自建云端。
 
-最后更新：2026-11-04
+最后更新：2026-11-28

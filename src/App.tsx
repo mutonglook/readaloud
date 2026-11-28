@@ -28,9 +28,15 @@ export default function App() {
     void setImmersive(immersive);
   }, [immersive]);
 
-  // 外壳恒为浅色背景，状态栏用深色图标；退出阅读页时把它改回来
+  // 外壳跟随系统深浅色：浅色底用深色状态栏图标，深色底用浅色图标。
+  // 阅读页有自己的主题逻辑（Reader.tsx），这里只在退出阅读页时接管。
   useEffect(() => {
-    if (!readerId) void setDarkStatusIcons(true);
+    if (readerId) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => void setDarkStatusIcons(!mq.matches);
+    apply();
+    mq.addEventListener('change', apply);
+    return () => mq.removeEventListener('change', apply);
   }, [readerId]);
 
   // 原生端：从后台回到前台时同步播放状态（通知栏可能改过播放/暂停）
@@ -74,7 +80,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <div className="app__main" ref={mainRef} key={tab}>
+      <div className="app__main" id="app-main" role="tabpanel" aria-labelledby={`tab-${tab}`} ref={mainRef} key={tab}>
         {tab === 'shelf' && <Shelf onOpen={openBook} onToast={showToast} />}
         {tab === 'mine' && (
           <Mine onOpenSettings={() => setSettingsOpen(true)} onOpenBook={openBook} onToast={showToast} />
