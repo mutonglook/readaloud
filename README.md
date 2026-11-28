@@ -19,7 +19,7 @@
 
 技术栈：React 19 + TypeScript + Vite + Capacitor 8，朗读走 Android 原生 `TextToSpeech` + 前台服务。
 
-**当前版本 v1.7.0**：朗读改为完全离线；新增云端更新模块（自动/手动检查、版本兼容判断、下载安装、进度与异常处理）。
+**当前版本 v1.7.1**：朗读完全离线；云端更新模块（自动/手动检查、版本兼容判断、下载安装、进度与异常处理）；修复「仅 WiFi 下载」设置未生效的问题。
 
 ---
 
@@ -179,7 +179,7 @@ cd android
 发新版本的完整流程：
 
 ```bash
-git tag v1.7.0 && git push origin v1.7.0
+git tag v1.7.1 && git push origin v1.7.1
 ```
 
 > 也支持不手工打标签：往 `main` 推送时，提交信息里带 `[release]` 即可由流水线读取
@@ -251,6 +251,11 @@ keytool -genkey -v -keystore release.keystore -alias readaloud \
 
 这份文档是「听书阁」项目的云端主版本，之后的改动都会更新到这里。代码已托管在 GitHub：https://github.com/mutonglook/readaloud ，资料库这边放的是说明文档与可分享的页面。
 
+- **v1.7.1 修复（仅 WiFi 下载生效）**：
+  - ① **设置真正生效**：此前「仅 WiFi 下载」只是前端配置项，原生 `downloadApk` 并未读取该参数，移动数据下仍会下载。现由前端透传 `wifiOnly`，原生在 `ConnectivityManager` 判断 `TRANSPORT_WIFI`，非 WiFi 直接拒绝并回传「当前不是 WiFi 网络，已按设置跳过下载」，弹层区分「取消 / 非 WiFi / 真实失败」三类提示。
+  - ② **权限补齐**：`AndroidManifest.xml` 增加 `ACCESS_NETWORK_STATE`；旧版本（API < 23）走 `NetworkInfo` 兼容分支，判断失败时保守按非 WiFi 处理，避免误用流量。
+  - ③ **并发保护**：已有下载任务在进行中时补充 `return`，防止重复任务覆盖 `activeDownload`。
+  - ④ **发版文案**：修正 Actions `[release]` 通道里 v1.6.0 遗留的「界面优化版」Release 说明，改为与版本无关的通用文案；安装说明补充「旧版可直接覆盖升级」。
 - **v1.7.0 新增（完全离线 + 云端更新）**：
   - ① **云端更新模块**：新增「检查更新」弹层（我的 → 关于 / 检查更新），支持自动（可配间隔、静默）与手动检查；展示 `检查 → 下载 → 安装` 三阶段进度与结果；新版本兼容判断（主版本不同不允许覆盖安装并给出指引）。
   - ② **异常处理**：网络异常、下载中断（可取消）、安装失败、版本不匹配、更新源格式错误分类提示，均可一键重试；GitHub API 未认证限流通过 `lastCheckAt` 缓存规避。

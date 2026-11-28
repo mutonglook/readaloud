@@ -159,7 +159,11 @@ export class UpdateController {
         }
       });
 
-      const res = await ReadAloud.downloadApk({ url: info.downloadUrl, fileName: info.fileName });
+      const res = await ReadAloud.downloadApk({
+        url: info.downloadUrl,
+        fileName: info.fileName,
+        wifiOnly: this.settings?.wifiOnly !== false,
+      });
       this.lastDownloadPath = res.path;
       this.emit({
         stage: 'downloaded',
@@ -169,13 +173,18 @@ export class UpdateController {
       return true;
     } catch (err) {
       const raw = (err as Error).message || '下载失败';
-      // 区分「取消」与真实中断
-      const cancelled = /cancel/i.test(raw);
+      // 区分「取消」「非 WiFi」与真实中断，给出针对性提示
+      const cancelled = /cancel|取消/i.test(raw);
+      const noWifi = /WiFi/i.test(raw);
       this.emit({
         stage: cancelled ? 'available' : 'error',
         errorCode: 'download',
         progress: 0,
-        message: cancelled ? '下载已取消' : `${raw}，请检查网络后重试`,
+        message: cancelled
+          ? '下载已取消'
+          : noWifi
+            ? raw
+            : `${raw}，请检查网络后重试`,
       });
       return false;
     } finally {

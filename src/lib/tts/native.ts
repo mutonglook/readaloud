@@ -89,7 +89,7 @@ export interface ReadAloudPlugin {
   openVoicePack(options: { engine?: string }): Promise<void>;
 
   /** v1.7 云端更新：流式下载 APK，进度通过 downloadProgress 事件回传 */
-  downloadApk(options: { url: string; fileName: string }): Promise<{ path: string; size: number }>;
+  downloadApk(options: { url: string; fileName: string; wifiOnly?: boolean }): Promise<{ path: string; size: number }>;
   cancelDownload(): Promise<void>;
   installApk(options: { path: string }): Promise<void>;
 

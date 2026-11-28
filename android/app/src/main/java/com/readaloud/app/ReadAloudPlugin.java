@@ -715,12 +715,18 @@ public class ReadAloudPlugin extends Plugin {
     public void downloadApk(PluginCall call) {
         String url = call.getString("url");
         String fileName = call.getString("fileName", "update.apk");
+        Boolean onlyWifi = call.getBoolean("wifiOnly", Boolean.FALSE);
         if (url == null || url.isEmpty()) {
             call.reject("下载地址为空");
             return;
         }
         if (activeDownload != null) {
             call.reject("已有下载任务在进行中");
+            return;
+        }
+        // 仅 WiFi 下载：断开的移动网络直接拒绝，给出明确提示
+        if (onlyWifi != null && onlyWifi && !isWifiConnected()) {
+            call.reject("当前不是 WiFi 网络，已按设置跳过下载");
             return;
         }
         downloadCancelled = false;
@@ -800,6 +806,26 @@ public class ReadAloudPlugin extends Plugin {
                 if (resp != null) resp.close();
             }
         }).start();
+    }
+
+    /** 当前是否连着 WiFi（用于「仅 WiFi 下载」设置） */
+    private boolean isWifiConnected() {
+        try {
+            android.net.ConnectivityManager cm =
+                    (android.net.ConnectivityManager) getContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                android.net.Network n = cm.getActiveNetwork();
+                if (n == null) return false;
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                return caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+            }
+            @SuppressWarnings("deprecation")
+            android.net.NetworkInfo info = cm.getActiveNetworkInfo();
+            return info != null && info.isConnected() && info.getType() == android.net.ConnectivityManager.TYPE_WIFI;
+        } catch (Exception e) {
+            return false; // 判断失败时保守处理：不当作 WiFi
+        }
     }
 
     /** 取消正在进行的 APK 下载 */
