@@ -77,6 +77,15 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      # ---- 固定签名正式包 ------------------------------------------------
+      # v1.9：签名密钥随仓库内置（android/app/keystore/tingshuge-debug.jks），
+      # build.gradle 的 signingConfigs.fixed 让 debug/release 共用同一把签名，
+      # 本地与 CI 结果一致，不再依赖 Secrets，杜绝「有时 debug 有时 release」的签名冲突。
+      - name: Build release APK (fixed signing)
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
       - name: Collect APK
         run: |
           mkdir -p out
@@ -102,15 +111,6 @@ jobs:
           name: tingshuge-debug-apk
           path: out/*.apk
           retention-days: 90
-
-      # ---- 固定签名正式包 ------------------------------------------------
-      # v1.9：签名密钥随仓库内置（android/app/keystore/tingshuge-debug.jks），
-      # build.gradle 的 signingConfigs.fixed 让 debug/release 共用同一把签名，
-      # 本地与 CI 结果一致，不再依赖 Secrets，杜绝「有时 debug 有时 release」的签名冲突。
-      - name: Build release APK (fixed signing)
-        working-directory: android
-        run: |
-          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Upload release APK
         uses: actions/upload-artifact@v4
