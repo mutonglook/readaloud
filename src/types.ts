@@ -91,7 +91,39 @@ export interface ReaderSettings {
 /** 书架视图：网格 / 列表 */
 export type ShelfView = 'grid' | 'list';
 
-export type TtsProvider = 'native' | 'online';
+/**
+ * 朗读模式。
+ * - `offline`：默认，行为与 v1.7.1 完全一致，零网络语音请求。
+ * - `native`：legacy 别名，等价于 `offline`（老数据迁移时归一）。
+ * - `online`：前台在线音色增强，失败自动降级离线。
+ * - `auto`：与 online 同策略，供未来自动探测使用（P2）。
+ */
+export type TtsProvider = 'offline' | 'native' | 'online' | 'auto';
+
+/** 会话实际播放通道（controller 内部决策结果） */
+export type TtsChannel = 'native' | 'web' | 'online';
+
+/** 在线失败原因，与 `TtsError.code` 一一对应 */
+export type TtsFallbackReason =
+  | 'network'
+  | 'timeout'
+  | 'auth'
+  | 'http4xx'
+  | 'http5xx'
+  | 'playback'
+  | 'no-voice';
+
+/** 会话降级状态机快照 */
+export interface FallbackState {
+  /** 当前是否已降级到离线 */
+  active: boolean;
+  /** 最近一次降级原因 */
+  reason: TtsFallbackReason | null;
+  /** 本次会话在线失败累计次数 */
+  count: number;
+  /** 达阈值后本次会话锁定离线，不再尝试在线 */
+  sessionLocked: boolean;
+}
 
 export interface TtsSettings {
   provider: TtsProvider;
@@ -101,7 +133,7 @@ export interface TtsSettings {
   nativeVoice: string;
   rate: number;
   pitch: number;
-  /** 在线语音字段：保留以兼容旧设置数据，v1.7 起朗读完全离线，UI 不再暴露 */
+  /** 在线语音字段：OpenAI 兼容 /v1/audio/speech，用户自配 Key（v1.8 重新暴露） */
   onlineBaseUrl: string;
   onlineApiKey: string;
   onlineModel: string;
@@ -116,6 +148,19 @@ export interface TtsSettings {
   preferLocalVoice: boolean;
   /** 朗读时保持屏幕常亮（后台朗读按需持有 WakeLock） */
   keepAwake: boolean;
+  // —— v1.8.0 新增（旧数据由 migrate 补齐默认值）——
+  /** 在线失败是否自动降级离线，默认 true */
+  onlineFallback: boolean;
+  /** 在线请求超时（毫秒），覆盖 fetch + play 准备阶段，默认 8000 */
+  onlineTimeoutMs: number;
+  /** 连续失败阈值，达到后本次会话锁定离线，默认 2 */
+  onlineRetryLimit: number;
+}
+
+/** provider 归一：legacy `native` / undefined 一律视为 `offline` */
+export function resolveProvider(provider: TtsProvider | string | undefined | null): 'offline' | 'online' | 'auto' {
+  if (provider === 'online' || provider === 'auto') return provider;
+  return 'offline';
 }
 
 /** 云端更新配置 */
@@ -185,9 +230,16 @@ export interface SyncSettings {
   lastSyncAt?: number;
 }
 
-/** 朗读位置：章节 + 段落 + 句 */
+/** 朗读位置：章节 + 段落 + 句（唯一定位键，禁止退化为段落级） */
 export interface SpeakPosition {
   chapterIndex: number;
   paragraphIndex: number;
   sentenceIndex: number;
+}
+
+/** 句级朗读断点，持久化到 IndexedDB（key = bookId） */
+export interface SpeakBreakpoint {
+  bookId: string;
+  position: SpeakPosition;
+  updatedAt: number;
 }

@@ -9,8 +9,13 @@ import { speechController } from './lib/tts/controller';
 import { updateController } from './lib/update';
 import { useUpdate } from './hooks/useUpdate';
 import { UpdateSheet } from './components/UpdateSheet';
-import { isNative, setDarkStatusIcons, setImmersive } from './lib/tts/native';
+import { isNative, onCommandRejected, setDarkStatusIcons, setImmersive } from './lib/tts/native';
 import { App as CapApp } from '@capacitor/app';
+
+interface ToastData {
+  msg: string;
+  action?: { label: string; onClick: () => void };
+}
 
 export default function App() {
   const immersive = useSettings((s) => s.reader.immersive);
@@ -22,7 +27,7 @@ export default function App() {
   const [readerId, setReaderId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastData | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mainRef = useRef<HTMLDivElement>(null);
 
@@ -69,6 +74,7 @@ export default function App() {
     if (!isNative()) return;
     void speechController.warmup();
     const sub = CapApp.addListener('appStateChange', ({ isActive }) => {
+      speechController.setAppForeground(isActive);
       if (isActive) void speechController.syncFromNative();
     });
     return () => {
@@ -76,11 +82,26 @@ export default function App() {
     };
   }, []);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
+  const showToast = useCallback((msg: string, action?: ToastData['action']) => {
+    setToast({ msg, action });
     if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), 2400);
+    toastTimer.current = setTimeout(() => setToast(null), action ? 6000 : 2400);
   }, []);
+
+  // v1.8：在线失败降级的中文提示（文案统一来自 fallbackMessage）
+  useEffect(() => speechController.onNotice((msg) => showToast(msg)), [showToast]);
+
+  // v1.8：Android 12+ 后台启动前台服务被拒 -> 可感知提示 + 一次性重试入口
+  useEffect(() => onCommandRejected((reason) => {
+    showToast(reason, {
+      label: '重试',
+      onClick: () => {
+        setToast(null);
+        speechController.setAppForeground(true);
+        void speechController.play();
+      },
+    });
+  }), [showToast]);
 
   const switchTab = (next: TabKey) => {
     setTab(next);
@@ -135,7 +156,27 @@ export default function App() {
         <UpdateSheet state={updateState} onClose={() => setUpdateOpen(false)} onToast={showToast} />
       )}
 
-      {toast && <div className="toast">{toast}</div>}
+      {toast && (
+        <div className="toast">
+          <span>{toast.msg}</span>
+          {toast.action && (
+            <button
+              onClick={toast.action.onClick}
+              style={{
+                marginLeft: 12,
+                padding: '2px 10px',
+                borderRadius: 6,
+                border: '1px solid currentColor',
+                background: 'transparent',
+                color: 'inherit',
+                fontSize: 12,
+              }}
+            >
+              {toast.action.label}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

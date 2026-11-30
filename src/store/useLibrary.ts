@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Book, BookMeta, ReadingProgress } from '../types';
+import type { Book, BookMeta, ReadingProgress, SpeakBreakpoint } from '../types';
 import * as db from '../lib/db';
 import { parseBookFile } from '../lib/formats';
 import { buildSampleBook } from '../lib/sample';
@@ -9,6 +9,8 @@ import { pushShelf } from '../lib/sync';
 interface LibraryState {
   books: BookMeta[];
   progress: Record<string, ReadingProgress>;
+  /** v1.8：句级朗读断点缓存（持久化在 IndexedDB，这里只做 UI 快照） */
+  breakpoints: Record<string, SpeakBreakpoint>;
   loading: boolean;
   importing: string | null;
   error: string | null;
@@ -18,12 +20,17 @@ interface LibraryState {
   remove: (id: string) => Promise<void>;
   loadBook: (id: string) => Promise<Book | undefined>;
   saveReading: (p: ReadingProgress) => Promise<void>;
+  /** 读取某本书的句级断点（打开阅读页时用于「继续听」定位） */
+  loadBreakpoint: (bookId: string) => Promise<SpeakBreakpoint | undefined>;
+  /** 应用/覆盖某本书的句级断点 */
+  applyBreakpoint: (bp: SpeakBreakpoint) => Promise<void>;
   importSample: () => Promise<Book>;
 }
 
 export const useLibrary = create<LibraryState>()((set, get) => ({
   books: [],
   progress: {},
+  breakpoints: {},
   loading: false,
   importing: null,
   error: null,
@@ -78,8 +85,10 @@ export const useLibrary = create<LibraryState>()((set, get) => ({
     // 先从界面移除，再落库：点击后立刻消失，不等 IO
     set((s) => {
       const progress = { ...s.progress };
+      const breakpoints = { ...s.breakpoints };
       delete progress[id];
-      return { books: s.books.filter((b) => b.id !== id), progress };
+      delete breakpoints[id];
+      return { books: s.books.filter((b) => b.id !== id), progress, breakpoints };
     });
     await db.deleteBook(id);
     await get().refresh(true);
@@ -88,12 +97,36 @@ export const useLibrary = create<LibraryState>()((set, get) => ({
   loadBook: async (id) => db.getBook(id),
 
   saveReading: async (p) => {
+    // 写入路径去重：朗读跟随翻页 / 点读回退 / 用户翻页可能同时到达，
+    // 完全相同的位置不重复落库，也不重复触发云同步
+    const cur = get().progress[p.bookId];
+    if (
+      cur &&
+      cur.chapterIndex === p.chapterIndex &&
+      cur.paragraphIndex === p.paragraphIndex &&
+      cur.percent === p.percent
+    ) {
+      // 位置没变就只刷新阅读时间，不重复写进度、不触发云同步
+      await db.touchMeta(p.bookId, { lastReadAt: Date.now() });
+      return;
+    }
     await db.saveProgress(p);
     await db.touchMeta(p.bookId, { lastReadAt: Date.now() });
     set((s) => ({ progress: { ...s.progress, [p.bookId]: p } }));
     // 书架排序依赖 lastReadAt，节流刷新
     scheduleRefresh(get().refresh);
     scheduleAutoSync();
+  },
+
+  loadBreakpoint: async (bookId) => {
+    const bp = await db.getBreakpoint(bookId);
+    if (bp) set((s) => ({ breakpoints: { ...s.breakpoints, [bookId]: bp } }));
+    return bp;
+  },
+
+  applyBreakpoint: async (bp) => {
+    await db.saveBreakpoint(bp);
+    set((s) => ({ breakpoints: { ...s.breakpoints, [bp.bookId]: bp } }));
   },
 
   importSample: async () => {

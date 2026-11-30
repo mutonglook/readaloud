@@ -58,10 +58,24 @@ export interface ReadAloudPlugin {
     voice?: string;
     engine?: string;
   }): Promise<void>;
-  /** 投递本章朗读队列并定位到起始句 */
-  loadQueue(options: { queue: string[]; startIndex: number; title: string; subtitle: string }): Promise<void>;
+  /** 投递本章朗读队列并定位到起始句；paragraphStarts 为每段首句在 queue 中的下标 */
+  loadQueue(options: {
+    queue: string[];
+    startIndex: number;
+    title: string;
+    subtitle: string;
+    paragraphStarts?: number[];
+  }): Promise<void>;
   append(options: { queue: string[] }): Promise<void>;
-  play(options: { rate: number; pitch: number; voice?: string; engine?: string; keepAwake?: boolean; pauseScale?: number }): Promise<void>;
+  play(options: {
+    rate: number;
+    pitch: number;
+    voice?: string;
+    engine?: string;
+    keepAwake?: boolean;
+    pauseScale?: number;
+    paragraphGapMs?: number;
+  }): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;
   next(): Promise<void>;
@@ -111,6 +125,8 @@ export interface ReadAloudPlugin {
   addListener(event: 'finished', cb: () => void): Promise<PluginListenerHandle>;
   addListener(event: 'voices', cb: (d: { voices: string }) => void): Promise<PluginListenerHandle>;
   addListener(event: 'error', cb: (d: { message: string }) => void): Promise<PluginListenerHandle>;
+  /** v1.8：后台启动前台服务被系统拒绝时上报，payload 为原因文本 */
+  addListener(event: 'commandRejected', cb: (d: { reason: string }) => void): Promise<PluginListenerHandle>;
   addListener(
     event: 'downloadProgress',
     cb: (d: { progress?: number; loaded?: number; total?: number; cancelled?: boolean }) => void,
@@ -121,6 +137,26 @@ export const ReadAloud = registerPlugin<ReadAloudPlugin>('ReadAloud');
 
 /** 是否跑在原生壳里（决定能不能用后台朗读） */
 export const isNative = () => Capacitor.isNativePlatform();
+
+/**
+ * 订阅「后台启动朗读命令被系统拦截」事件。
+ * App.tsx 用它弹出可感知提示 + 一次性重试入口；浏览器环境返回空清理函数。
+ */
+export function onCommandRejected(cb: (reason: string) => void): () => void {
+  if (!isNative()) return () => undefined;
+  let handle: PluginListenerHandle | null = null;
+  let disposed = false;
+  void ReadAloud.addListener('commandRejected', (d) => {
+    if (!disposed) cb(d?.reason || '后台启动朗读被系统拦截');
+  }).then((h) => {
+    if (disposed) void h.remove();
+    else handle = h;
+  }).catch(() => undefined);
+  return () => {
+    disposed = true;
+    if (handle) void handle.remove();
+  };
+}
 
 let cachedVoices: NativeVoice[] = [];
 let cachedEngines: TtsEngineInfo[] = [];

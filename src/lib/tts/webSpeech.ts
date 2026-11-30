@@ -2,9 +2,13 @@ import type { SpeakRequest, SpeakResult, TtsEngine } from './engine';
 import { TtsError } from './engine';
 
 /**
- * 浏览器 / WebView 内置语音（调试与降级用）。
+ * 浏览器 / WebView 内置语音（调试与离线降级用）。
  * Android WebView 支持 speechSynthesis，但页面切到后台会被系统挂起，
  * 正式听书请走原生插件。
+ *
+ * v1.8 说明：本引擎对应 `TtsChannel='web'`，与 `native`/`online` 互斥；
+ * `speak()` 已支持 rate/pitch 入参，语速音调直接作用于本次 SpeechSynthesisUtterance，
+ * 无需额外 setRate 接口。在线失败降级时 controller 会复用它从当前句继续，逻辑不变。
  */
 export class WebSpeechEngine implements TtsEngine {
   readonly kind = 'web' as const;

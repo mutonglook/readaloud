@@ -19,11 +19,19 @@ export interface TtsEngine {
   dispose(): void;
 }
 
+/** 引擎错误码，与 types.ts 的 TtsFallbackReason 一一对应 */
+export type TtsErrorCode =
+  | 'no-voice'
+  | 'network'
+  | 'timeout'
+  | 'auth'
+  | 'http4xx'
+  | 'http5xx'
+  | 'playback'
+  | 'unknown';
+
 export class TtsError extends Error {
-  constructor(
-    message: string,
-    public readonly code: 'no-voice' | 'network' | 'auth' | 'unknown' = 'unknown',
-  ) {
+  constructor(message: string, public readonly code: TtsErrorCode = 'unknown') {
     super(message);
     this.name = 'TtsError';
   }

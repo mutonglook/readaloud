@@ -73,6 +73,10 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
     public static boolean keepAwake = true;
     /** 标点停顿强度：句间根据句末标点额外留白，让朗读更有节奏 */
     public static float pauseScale = 1f;
+    /** 每段首句在 QUEUE 中的下标（前端 loadQueue 下发），用于在段首追加停顿 */
+    public static int[] paragraphStarts = new int[0];
+    /** 段落之间的额外停顿（毫秒），由前端设置页传入 */
+    public static int paragraphGapMs = 320;
     private static Listener listener = null;
     /** 缓存的音色列表：插件晚于服务初始化时也要能补发，否则前端永远拿不到音色 */
     private static String lastVoicesJson = "[]";
@@ -87,6 +91,9 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         void onVoices(String json);
 
         void onError(String message);
+
+        /** v1.8：后台启动前台服务被系统拒绝时上报，前端弹提示并提供重试入口 */
+        void onCommandRejected(String reason);
     }
 
     private static ReadAloudService instance;
@@ -158,9 +165,25 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
             Log.w(TAG, "startForegroundService failed, fallback to startService", e);
             try {
                 context.startService(intent);
-            } catch (Exception ignored) {
-                Log.w(TAG, "startService also failed", ignored);
+            } catch (Exception second) {
+                // 两阶段都失败：不能静默，上报给前端弹「后台启动被拦截」+ 重试入口
+                Log.w(TAG, "startService also failed", second);
+                String reason = second.getMessage() == null
+                        ? second.getClass().getSimpleName()
+                        : second.getMessage();
+                notifyCommandRejected("后台启动朗读被系统拦截：" + reason);
             }
+        }
+    }
+
+    /** 把命令被拒事件投递给 JS 侧（listener 由插件在 load() 时绑定） */
+    private static void notifyCommandRejected(String reason) {
+        Listener l = listener;
+        if (l == null) return;
+        try {
+            l.onCommandRejected(reason);
+        } catch (Exception e) {
+            Log.w(TAG, "notifyCommandRejected failed", e);
         }
     }
 
@@ -655,18 +678,35 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
         }
     }
 
-    /** 按句末标点决定自然的额外停顿（毫秒） */
+    /**
+     * 按句末标点分级决定自然的额外停顿（毫秒）。
+     * 层级：。！？ > ；： > ，、 > 其他，再乘 pauseScale。
+     * 末尾的引号 / 右括号会被跳过，取真正的标点，避免「。」被 ” 挡住而降级。
+     */
     private int naturalPauseMs(int utteranceIndex) {
         if (utteranceIndex < 0 || utteranceIndex >= QUEUE.size()) return 0;
         String s = QUEUE.get(utteranceIndex).trim();
         if (s.isEmpty()) return 0;
-        char last = s.charAt(s.length() - 1);
+        final String closers = "\"'”’）)】》」』";
+        int pos = s.length() - 1;
+        while (pos >= 0 && closers.indexOf(s.charAt(pos)) >= 0) pos--;
+        if (pos < 0) return 0;
+        char last = s.charAt(pos);
         int base;
         if (last == '。' || last == '！' || last == '？' || last == '.' || last == '!' || last == '?') base = 180;
         else if (last == '；' || last == ';' || last == '：' || last == ':') base = 130;
         else if (last == '，' || last == ',' || last == '、' || last == '—') base = 80;
         else base = 40;
         return (int) (base * clamp(pauseScale, 0.6f, 1.6f));
+    }
+
+    /** 当前句是否是一段的首句（由前端 paragraphStarts 标记） */
+    private boolean isParagraphStart(int utteranceIndex) {
+        if (paragraphStarts == null) return false;
+        for (int start : paragraphStarts) {
+            if (start == utteranceIndex) return true;
+        }
+        return false;
     }
 
     private void advanceWithNaturalPause() {
@@ -679,6 +719,8 @@ public class ReadAloudService extends Service implements TextToSpeech.OnInitList
             emitState();
         } else {
             int pause = naturalPauseMs(index - 1);
+            // 段首在标点停顿之上再叠加段落停顿，层次更像真人
+            if (isParagraphStart(index) && paragraphGapMs > 0) pause += paragraphGapMs;
             if (pause > 0) main.postDelayed(this::speakCurrent, pause);
             else speakCurrent();
         }

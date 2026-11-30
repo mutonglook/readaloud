@@ -41,6 +41,9 @@ export function splitSentences(text: string): string[] {
   const tail = buf.trim();
   if (tail) out.push(tail);
 
+  // v1.8 边界保护：flatMap 保持顺序，因此 Utterance.sentenceIndex 与
+  // Reader 里 splitSentences(para).map((s, si)) 的 si 一一对应，点读定位不会错位。
+  // 核心切分语义（标点集合、引号回收、软切分阈值）与 v1.7.1 完全一致。
   return out.flatMap(splitLongSentence);
 }
 
@@ -57,7 +60,9 @@ function splitLongSentence(sentence: string): string[] {
     }
   }
   if (buf.trim()) parts.push(buf.trim());
-  return parts.filter(Boolean);
+  const stable = parts.filter(Boolean);
+  // 极端输入（全是分隔符）下不要把整句吞掉，否则句级定位会出现空洞
+  return stable.length ? stable : [sentence];
 }
 
 /** 去掉标题里常见的编号噪声，用于自动识别章节名 */

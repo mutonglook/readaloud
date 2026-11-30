@@ -3,6 +3,7 @@ import type { Book, PageMode, SpeakPosition, ThemeId } from '../types';
 import { useLibrary } from '../store/useLibrary';
 import { useSettings } from '../store/useSettings';
 import { splitSentences } from '../lib/splitter';
+import { chapterPercent } from '../lib/tts/queue';
 import { speechController } from '../lib/tts/controller';
 import { setImmersive, setDarkStatusIcons } from '../lib/tts/native';
 import { FONT_PACKS, SYSTEM_FONTS, resolveFontStack } from '../lib/fonts';
@@ -62,7 +63,7 @@ interface FlipRun {
 }
 
 export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps) {
-  const { loadBook, saveReading, progress } = useLibrary();
+  const { loadBook, saveReading, loadBreakpoint, progress } = useLibrary();
   const { reader, setReader, tts } = useSettings();
   const player = usePlayerState();
 
@@ -78,12 +79,20 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   const [hint, setHint] = useState<string | null>(null);
   const [fontStack, setFontStack] = useState(SYSTEM_FONTS[0].stack);
   const [restored, setRestored] = useState(false);
+  /** flow 模式下当前可见段落，供页脚百分比与重排锚点使用 */
+  const [flowPara, setFlowPara] = useState(0);
   // 掌阅页脚右侧是「时间 · 页码 · 百分比」，这里每半分钟走一次
   const [clock, setClock] = useState(() => new Date());
 
   useEffect(() => {
     const id = setInterval(() => setClock(new Date()), 30000);
     return () => clearInterval(id);
+  }, []);
+
+  // 卸载时清掉未落库的进度定时器，避免离开阅读页后还在写
+  useEffect(() => () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    if (scrollPersistTimer.current) clearTimeout(scrollPersistTimer.current);
   }, []);
 
   // 沉浸式状态栏：夜间背景要用浅色图标，浅色背景用深色图标
@@ -104,6 +113,9 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   const flipHostRef = useRef<HTMLDivElement>(null);
   const flipRef = useRef<FlipRun | null>(null);
   const dragRef = useRef<{ p: number } | null>(null);
+  /** 长按触发后抬手会补发一次 click，用这个标志吞掉，避免重复触发点读 */
+  const suppressClickRef = useRef(false);
+  const scrollPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flow = reader.pageMode === 'flow';
   const flipMode: FlipMode | null =
@@ -130,11 +142,20 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       const p = progress[bookId];
       setChapterIndex(p ? Math.min(p.chapterIndex, b.chapters.length - 1) : 0);
       speechController.applySettings(tts);
-      await speechController.locate(b, {
-        chapterIndex: p?.chapterIndex ?? 0,
-        paragraphIndex: p?.paragraphIndex ?? 0,
-        sentenceIndex: 0,
-      });
+      // v1.8：句级朗读断点决定「继续听」的起点；阅读进度仍是段落级、只前进
+      const bp = await loadBreakpoint(bookId);
+      const startPos: SpeakPosition = bp
+        ? {
+            chapterIndex: Math.min(bp.position.chapterIndex, b.chapters.length - 1),
+            paragraphIndex: bp.position.paragraphIndex,
+            sentenceIndex: bp.position.sentenceIndex,
+          }
+        : {
+            chapterIndex: p?.chapterIndex ?? 0,
+            paragraphIndex: p?.paragraphIndex ?? 0,
+            sentenceIndex: 0,
+          };
+      await speechController.locate(b, startPos);
     })();
     return () => {
       alive = false;
@@ -168,7 +189,19 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     return n;
   }, [flow, reader.padding]);
 
-  // 章节 / 排版参数变化后重新分页，并尽量把当前段落所在页显示出来
+  /** 以「当前高亮句 → 当前段落 [data-p]」为锚点，算出它落在哪一页 */
+  const pageOfAnchor = useCallback((n: number): number => {
+    const st = streamRef.current;
+    if (!st) return 0;
+    const span = activeSpanRef.current;
+    const para = span?.closest<HTMLElement>('[data-p]') ?? st.querySelector<HTMLElement>(`[data-p="${flowPara}"]`);
+    const el = span ?? para;
+    if (!el) return 0;
+    const left = el.getBoundingClientRect().left - st.getBoundingClientRect().left;
+    return Math.max(0, Math.min(n - 1, Math.floor(left / window.innerWidth)));
+  }, [flowPara]);
+
+  // 章节 / 排版参数 / 字体异步就绪后重新分页，并以当前高亮句或当前段落为锚点重算 page
   useEffect(() => {
     if (!chapter) return;
     let raf2 = 0;
@@ -176,15 +209,20 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       raf2 = requestAnimationFrame(() => {
         const n = measure();
         setPage((p) => {
-          if (restored) return Math.min(p, n - 1);
-          // 首次进入：定位到上次读到的段落所在页
-          const pi = progress[bookId]?.paragraphIndex ?? 0;
-          if (!pi || flow) return 0;
-          const el = streamRef.current?.querySelector<HTMLElement>(`[data-p="${pi}"]`);
-          const st = streamRef.current;
-          if (!el || !st) return 0;
-          const left = el.getBoundingClientRect().left - st.getBoundingClientRect().left;
-          return Math.max(0, Math.min(n - 1, Math.floor(left / window.innerWidth)));
+          if (!restored) {
+            // 首次进入：定位到上次读到的段落所在页
+            const pi = progress[bookId]?.paragraphIndex ?? 0;
+            if (!pi || flow) return 0;
+            const el = streamRef.current?.querySelector<HTMLElement>(`[data-p="${pi}"]`);
+            const st = streamRef.current;
+            if (!el || !st) return 0;
+            const left = el.getBoundingClientRect().left - st.getBoundingClientRect().left;
+            return Math.max(0, Math.min(n - 1, Math.floor(left / window.innerWidth)));
+          }
+          // 重排：有高亮句就跟它；否则保持当前页只做越界收敛，
+          // 不能因为 flowPara 初值为 0 就把用户从第 5 页拽回第 1 页
+          if (flow || !activeSpanRef.current) return Math.min(p, n - 1);
+          return pageOfAnchor(n);
         });
         if (!restored) setRestored(true);
       });
@@ -193,6 +231,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       cancelAnimationFrame(raf1);
       cancelAnimationFrame(raf2);
     };
+    // progress 只读首入定位，不进依赖避免保存后反复重排
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     chapter,
@@ -203,13 +242,28 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     reader.weight,
     reader.pageMode,
     fontStack,
+    measure,
+    restored,
+    flow,
+    flowPara,
+    pageOfAnchor,
   ]);
 
-  // 视口变化（旋转 / 键盘）重排
+  // 视口变化（旋转 / 键盘）与容器尺寸变化（字体异步就绪）都要重排
   useEffect(() => {
     const onResize = () => measure();
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && streamRef.current) {
+      ro = new ResizeObserver(() => measure());
+      ro.observe(streamRef.current);
+    }
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onResize);
+      ro?.disconnect();
+    };
   }, [measure]);
 
   /* ---------------------------- 进度保存 ---------------------------- */
@@ -226,6 +280,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
         if (el.getBoundingClientRect().top <= anchor) pi = Number(el.dataset.p ?? 0);
         else break;
       }
+      setFlowPara((prev) => (prev === pi ? prev : pi));
       return pi;
     }
     let pi = 0;
@@ -237,25 +292,48 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     return pi;
   }, [page, flow]);
 
+  /** 目标页上的第一个段落下标，用于翻页后写进度 */
+  const paragraphAtPage = useCallback((target: number): number => {
+    const st = streamRef.current;
+    if (!st) return 0;
+    const w = window.innerWidth;
+    const stLeft = st.getBoundingClientRect().left;
+    let pi = 0;
+    for (const el of Array.from(st.querySelectorAll<HTMLElement>('[data-p]'))) {
+      const pageOf = Math.floor((el.getBoundingClientRect().left - stLeft) / w);
+      if (pageOf <= target) pi = Number(el.dataset.p ?? 0);
+      else break;
+    }
+    return pi;
+  }, []);
+
   const persist = useCallback(
     (ci: number, pi: number) => {
       if (!book) return;
-      const total = book.chapters.length;
       const paraCount = book.chapters[ci]?.paragraphs.length ?? 1;
-      const percent = Math.min(100, Math.round(((ci + Math.min(pi / paraCount, 1)) / total) * 100));
+      // 与书架卡片同源：统一用 queue.ts 的 chapterPercent，误差归零
+      const percent = chapterPercent(ci, pi, paraCount, book.chapters.length);
       void saveReading({ bookId, chapterIndex: ci, paragraphIndex: pi, percent, updatedAt: Date.now() });
     },
     [book, bookId, saveReading],
   );
 
-  useEffect(() => {
-    if (!book || !restored) return;
-    if (saveTimer.current) clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => {
-      saveTimer.current = null;
-      persist(chapterIndex, currentParagraph());
-    }, 900);
-  }, [page, chapterIndex, book, restored, persist, currentParagraph]);
+  /**
+   * 「只前进」保护：听书换章 / 点读回退不得覆盖用户最后一次阅读位置。
+   * 只在用户主动翻页 / 切章 / 返回 / flow 主动滚动时调用。
+   */
+  const persistForward = useCallback(
+    (ci: number, pi: number) => {
+      if (!book) return;
+      const prev = useLibrary.getState().progress[bookId];
+      if (prev) {
+        if (ci < prev.chapterIndex) return;
+        if (ci === prev.chapterIndex && pi < prev.paragraphIndex) return;
+      }
+      persist(ci, pi);
+    },
+    [book, bookId, persist],
+  );
 
   /* ---------------------------- 翻页 ---------------------------- */
   const showHint = (msg: string) => {
@@ -271,11 +349,12 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       setRestored(true);
       setPage(0);
       setTocOpen(false);
-      persist(idx, 0);
+      // 用户主动切章才写进度；高亮归位首句
+      persistForward(idx, 0);
       if (player.playing) await speechController.jumpToChapter(idx, 0);
       else await speechController.locate(book, { chapterIndex: idx, paragraphIndex: 0, sentenceIndex: 0 });
     },
-    [book, player.playing, persist],
+    [book, player.playing, persistForward],
   );
 
   /* ---------------------------- 翻页动画 ---------------------------- */
@@ -398,7 +477,10 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
 
   const nextPage = useCallback(() => {
     if (flow) return;
+    // 动画中再次翻页：先收掉旧动画层，杜绝残影 / 双页叠加
+    if (flipRef.current) killFlip();
     if (page < pages - 1) {
+      persistForward(chapterIndex, paragraphAtPage(page + 1));
       if (flipMode) {
         const run = buildFlip(flipMode, 1, page + 1, page);
         if (run) {
@@ -411,11 +493,13 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     }
     if (book && chapterIndex + 1 < book.chapters.length) void jumpChapter(chapterIndex + 1);
     else showHint('已经是最后一页');
-  }, [flow, page, pages, book, chapterIndex, jumpChapter, flipMode, buildFlip, finishFlip]);
+  }, [flow, page, pages, book, chapterIndex, jumpChapter, flipMode, buildFlip, finishFlip, killFlip, persistForward, paragraphAtPage]);
 
   const prevPage = useCallback(() => {
     if (flow) return;
+    if (flipRef.current) killFlip();
     if (page > 0) {
+      persistForward(chapterIndex, paragraphAtPage(page - 1));
       if (flipMode) {
         const run = buildFlip(flipMode, -1, page - 1, page);
         if (run) {
@@ -428,7 +512,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     }
     if (chapterIndex > 0) void jumpChapter(chapterIndex - 1);
     else showHint('已经是第一页');
-  }, [flow, page, chapterIndex, jumpChapter, flipMode, buildFlip, finishFlip]);
+  }, [flow, page, chapterIndex, jumpChapter, flipMode, buildFlip, finishFlip, killFlip, persistForward, paragraphAtPage]);
 
   /* ---------------------------- 点击分区 ---------------------------- */
   const onStageClick = (e: React.MouseEvent) => {
@@ -503,7 +587,8 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       swiped.current = true;
       const p = drag.p;
       finishFlip(p > 0.28 || Math.abs(dx) > window.innerWidth * 0.24);
-      setTimeout(() => (swiped.current = false), 360);
+      // 标志延长到 320ms 动画结束之后，避免动画尾部的 click 误触工具栏
+      setTimeout(() => (swiped.current = false), 400);
       return;
     }
 
@@ -512,7 +597,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       swiped.current = true;
       if (dx < 0) nextPage();
       else prevPage();
-      setTimeout(() => (swiped.current = false), 320);
+      setTimeout(() => (swiped.current = false), 380);
     }
   };
 
@@ -547,23 +632,33 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     if (target >= 0 && target < pages && target !== page) setPage(target);
   }, [activePara, activeSentence, isSpeakingHere, flow, pages, page]);
 
-  // 朗读换章同步视图
+  // flow 模式：高亮句滚动到视口中央
+  useEffect(() => {
+    if (!flow || !isSpeakingHere) return;
+    activeSpanRef.current?.scrollIntoView({ block: 'center' });
+  }, [activePara, activeSentence, isSpeakingHere, flow]);
+
+  // 朗读换章同步视图，高亮归位首句
   useEffect(() => {
     if (player.chapterIndex !== chapterIndex && player.bookId === bookId && isSpeakingHere) {
+      activeSpanRef.current = null;
       setChapterIndex(player.chapterIndex);
       setPage(0);
     }
   }, [player.chapterIndex, player.bookId, bookId, isSpeakingHere, chapterIndex]);
 
   /* ---------------------------- 句子交互 ---------------------------- */
-  const handleSentenceTap = (pi: number) => {
-    if (!isSpeakingHere) return;
-    void speechController.jumpToChapter(chapterIndex, pi);
+  /** 单击即读：句级三元组唯一定位，覆盖全部翻页模式（flow 优先） */
+  const handleSentenceTap = (pi: number, si: number) => {
+    if (!book) return;
+    void speechController.seekTo({ chapterIndex, paragraphIndex: pi, sentenceIndex: si });
   };
 
   const startLongPress = (pi: number, si: number) => {
+    suppressClickRef.current = false;
     longPress.current = setTimeout(() => {
       longPress.current = null;
+      suppressClickRef.current = true; // 抬手会补一次 click，吞掉避免重复触发
       navigator.vibrate?.(10);
       void startSpeak({ chapterIndex, paragraphIndex: pi, sentenceIndex: si });
     }, 480);
@@ -592,7 +687,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
 
   const handleBack = async () => {
     await speechController.pause();
-    persist(chapterIndex, currentParagraph());
+    persistForward(chapterIndex, currentParagraph());
     onBack();
   };
 
@@ -615,9 +710,11 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
     );
   }
 
-  const chapterPct = Math.round(
-    ((chapterIndex + (pages > 1 ? page / pages : 0)) / book.chapters.length) * 100,
-  );
+  // 与 persist / 书架卡片同源的章内百分比（flow 用当前段，翻页用当前页估算段）
+  const viewPara = flow
+    ? flowPara
+    : Math.min(chapter.paragraphs.length - 1, Math.floor(((page + 1) / Math.max(1, pages)) * chapter.paragraphs.length));
+  const chapterPct = chapterPercent(chapterIndex, Math.max(0, viewPara), chapter.paragraphs.length, book.chapters.length);
   const dim = (1 - reader.brightness) * 0.72;
   const clockText = `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}`;
   const tocList = tocAsc ? book.chapters.map((c, i) => ({ c, i })) : book.chapters.map((c, i) => ({ c, i })).reverse();
@@ -654,7 +751,15 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
             flow ? ' rd__stream--flow' : ''
           }`}
           onScroll={() => {
-            if (flow) currentParagraph();
+            if (!flow) return;
+            currentParagraph();
+            // 朗读跟随滚动不写进度；只有用户主动滚动才落库
+            if (isSpeakingHere) return;
+            if (scrollPersistTimer.current) clearTimeout(scrollPersistTimer.current);
+            scrollPersistTimer.current = setTimeout(() => {
+              scrollPersistTimer.current = null;
+              persistForward(chapterIndex, currentParagraph());
+            }, 500);
           }}
         >
           <h2 className="rd__h">{chapter.title}</h2>
@@ -674,10 +779,13 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
                       onPointerMove={cancelLongPress}
                       onPointerCancel={cancelLongPress}
                       onClick={(e) => {
-                        if (isSpeakingHere) {
-                          e.stopPropagation();
-                          handleSentenceTap(pi);
+                        // 句点读绝不冒泡到 onStageClick，否则会误触工具栏 / 翻页
+                        e.stopPropagation();
+                        if (suppressClickRef.current) {
+                          suppressClickRef.current = false;
+                          return;
                         }
+                        handleSentenceTap(pi, si);
                       }}
                     >
                       {s}
@@ -1025,7 +1133,11 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
           <div className="listen">
             <div className="listen__badge">
               <IconHeadphone size={12} />
-              {player.mode === 'native' ? '离线朗读 · 可后台' : '离线语音'}
+              {player.channel === 'online'
+                ? '在线增强 · 仅前台'
+                : player.mode === 'native'
+                  ? '离线朗读 · 可后台'
+                  : '离线语音'}
             </div>
             <div className="listen__text">{player.currentText || '准备中…'}</div>
             <div className="listen__ctrls">

@@ -29,6 +29,13 @@ export function positionToIndex(queue: Utterance[], pos: SpeakPosition): number 
   return idx < 0 ? 0 : idx;
 }
 
+/** positionToIndex 的逆运算：从队列下标取句级三元组，越界返回 null */
+export function indexToPosition(queue: Utterance[], index: number): SpeakPosition | null {
+  const u = queue[index];
+  if (!u) return null;
+  return { chapterIndex: u.chapterIndex, paragraphIndex: u.paragraphIndex, sentenceIndex: u.sentenceIndex };
+}
+
 export function samePosition(a: SpeakPosition | null, b: SpeakPosition | null): boolean {
   if (!a || !b) return false;
   return (

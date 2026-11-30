@@ -15,6 +15,8 @@ import {
 } from '../lib/tts/native';
 import { listWebVoices } from '../lib/tts/webSpeech';
 import { speechController } from '../lib/tts/controller';
+import { isOnlineConfigValid } from '../lib/tts/fallback';
+import type { TtsProvider } from '../types';
 import {
   FONT_PACKS,
   SYSTEM_FONTS,
@@ -62,6 +64,7 @@ export function Settings({ onBack, onToast }: SettingsProps) {
   const [engines, setEngines] = useState<TtsEngineInfo[]>([]);
   const [status, setStatus] = useState<NativeStatus | null>(null);
   const [testing, setTesting] = useState(false);
+  const [testingOnline, setTestingOnline] = useState(false);
   const [customFonts, setCustomFonts] = useState<string[]>([]);
   const [fontFamilies, setFontFamilies] = useState<Record<string, string>>({});
   const [cachedPacks, setCachedPacks] = useState<string[]>([]);
@@ -220,6 +223,52 @@ export function Settings({ onBack, onToast }: SettingsProps) {
       onToast((err as Error).message);
     } finally {
       setTesting(false);
+    }
+  };
+
+  /** 在线配置测试连接：只发一句极短请求验证鉴权/网关，不进入播放队列 */
+  const testOnline = async () => {
+    if (!isOnlineConfigValid(tts)) {
+      onToast('请先填写在线接口地址和 API Key');
+      return;
+    }
+    setTestingOnline(true);
+    const ctrl = new AbortController();
+    const timer = window.setTimeout(() => ctrl.abort(), tts.onlineTimeoutMs || 8000);
+    try {
+      const base = tts.onlineBaseUrl.trim().replace(/\/+$/, '');
+      const endpoint = /\/audio\/speech$/.test(base)
+        ? base
+        : /\/v1$/.test(base)
+          ? `${base}/audio/speech`
+          : `${base}/v1/audio/speech`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        signal: ctrl.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tts.onlineApiKey}`,
+        },
+        body: JSON.stringify({
+          model: tts.onlineModel || 'tts-1',
+          input: '测试',
+          voice: tts.onlineVoice || 'alloy',
+          speed: 1,
+          response_format: 'mp3',
+        }),
+      });
+      if (!res.ok) {
+        onToast(res.status === 401 || res.status === 403 ? '连接失败：API Key 无效' : `连接失败：HTTP ${res.status}`);
+        return;
+      }
+      await res.arrayBuffer();
+      onToast('在线语音连接成功');
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      onToast(name === 'AbortError' ? '连接超时，请检查网络或调大超时时间' : `连接失败：${(err as Error).message}`);
+    } finally {
+      window.clearTimeout(timer);
+      setTestingOnline(false);
     }
   };
 
@@ -510,13 +559,135 @@ export function Settings({ onBack, onToast }: SettingsProps) {
 
           <div className="field">
             <div className="field__label">
-              <span>朗读方式</span>
-              <span className="field__value">完全离线</span>
+              <span>朗读模式</span>
+              <span className="field__value">{tts.provider === 'offline' ? '默认 · 零网络请求' : '前台在线增强'}</span>
+            </div>
+            <div className="segmented">
+              {([
+                { id: 'offline', label: '离线', desc: '完全离线，行为与旧版一致' },
+                { id: 'online', label: '在线增强', desc: '前台用在线音色，失败自动切回离线' },
+                { id: 'auto', label: '自动', desc: '同在线增强，供后续自动探测使用' },
+              ] as { id: TtsProvider; label: string; desc: string }[]).map((m) => (
+                <button
+                  key={m.id}
+                  className={tts.provider === m.id ? 'active' : ''}
+                  onClick={() => setTts({ provider: m.id })}
+                  title={m.desc}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
             <div className="field__hint">
-              朗读全部在本机完成，不依赖任何网络服务，飞行模式下也能用。原生环境调用系统文字转语音引擎，锁屏后仍可朗读；装一个国内引擎（讯飞 / 百度）并下载中文语音包效果最好。
+              离线模式完全在本机完成，飞行模式下也能用；原生环境调用系统语音引擎，锁屏后仍可朗读。
+              <b>在线仅用于前台音色增强，锁屏 / 切后台会自动改用离线朗读</b>（WebView 无法真正在后台播放音频）。
+              在线失败会立即用离线音色念同一句，进度不回退。
             </div>
           </div>
+
+          {tts.provider !== 'offline' && (
+            <>
+              <div className="field">
+                <div className="field__label">
+                  <span>接口地址</span>
+                  <span className="field__value">OpenAI 兼容 /v1/audio/speech</span>
+                </div>
+                <input
+                  className="text-input"
+                  placeholder="https://api.openai.com/v1"
+                  value={tts.onlineBaseUrl}
+                  onChange={(e) => setTts({ onlineBaseUrl: e.target.value })}
+                />
+              </div>
+
+              <div className="field">
+                <div className="field__label">
+                  <span>API Key</span>
+                  <span className="field__value">仅存本机</span>
+                </div>
+                <input
+                  className="text-input"
+                  type="password"
+                  placeholder="建议使用额度受限的 Key"
+                  value={tts.onlineApiKey}
+                  onChange={(e) => setTts({ onlineApiKey: e.target.value })}
+                />
+                <div className="field__hint">兼容硅基流动 / 火山 / 智谱等网关。Key 只保存在本机，建议用额度受限的 Key。</div>
+              </div>
+
+              <div className="field">
+                <div className="field__label"><span>模型</span></div>
+                <input
+                  className="text-input"
+                  placeholder="tts-1"
+                  value={tts.onlineModel}
+                  onChange={(e) => setTts({ onlineModel: e.target.value })}
+                />
+              </div>
+
+              <div className="field">
+                <div className="field__label"><span>音色</span></div>
+                <input
+                  className="text-input"
+                  placeholder="alloy"
+                  value={tts.onlineVoice}
+                  onChange={(e) => setTts({ onlineVoice: e.target.value })}
+                />
+              </div>
+
+              <div className="field">
+                <div className="field__label">
+                  <span>在线失败自动切回离线</span>
+                  <button
+                    className={`switch${tts.onlineFallback ? ' on' : ''}`}
+                    aria-label="在线失败自动降级"
+                    aria-pressed={tts.onlineFallback}
+                    onClick={() => setTts({ onlineFallback: !tts.onlineFallback })}
+                  >
+                    <i />
+                  </button>
+                </div>
+                <div className="field__hint">断网 / 超时 / 鉴权失败 / 播放失败时，用离线音色接着念当前句，不打断收听。</div>
+              </div>
+
+              <div className="field">
+                <div className="field__label">
+                  <span>在线请求超时</span>
+                  <span className="field__value">{tts.onlineTimeoutMs} ms</span>
+                </div>
+                <input
+                  type="range"
+                  min={3000}
+                  max={20000}
+                  step={1000}
+                  value={tts.onlineTimeoutMs}
+                  onChange={(e) => setTts({ onlineTimeoutMs: Number(e.target.value) })}
+                />
+              </div>
+
+              <div className="field">
+                <div className="field__label">
+                  <span>失败重试上限</span>
+                  <span className="field__value">{tts.onlineRetryLimit} 次</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={5}
+                  step={1}
+                  value={tts.onlineRetryLimit}
+                  onChange={(e) => setTts({ onlineRetryLimit: Number(e.target.value) })}
+                />
+                <div className="field__hint">同一会话失败达到上限后锁定离线，避免反复重试抖动；主动点读或下次启动才恢复。</div>
+              </div>
+
+              <div className="sync-actions">
+                <button className="ghost-btn" onClick={() => void testOnline()} disabled={testingOnline}>
+                  {testingOnline ? '连接中…' : '测试连接'}
+                </button>
+              </div>
+            </>
+          )}
 
           {isNative() && (
             <>
@@ -737,6 +908,7 @@ export function Settings({ onBack, onToast }: SettingsProps) {
             <div className="panel__title">后台朗读守护</div>
             <p className="guard__desc">
               ColorOS 会冻结后台应用，锁屏几分钟就停。下面三项都放行，合上屏幕也能一直念。
+              开启在线增强后，锁屏仍会自动切回原生离线 TTS —— 在线音色只在前台增强，不接管后台播放。
             </p>
             <div className="guard">
               <div className="guard__row">
@@ -767,6 +939,7 @@ export function Settings({ onBack, onToast }: SettingsProps) {
             </div>
             <div className="field__hint">
               另外在「设置 → 应用管理 → 听书阁 → 耗电管理」里选「允许后台活动」，锁屏后才不会断。
+              从系统设置返回后，这里的状态会在 1~3 秒内自动二次回读刷新；若仍显示「未开启」，请确认已在系统弹窗里放行。
             </div>
           </section>
         )}

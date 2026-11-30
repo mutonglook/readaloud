@@ -119,6 +119,13 @@ public class ReadAloudPlugin extends Plugin {
                 o.put("message", message);
                 notifyListeners("error", o);
             }
+
+            @Override
+            public void onCommandRejected(String reason) {
+                JSObject o = new JSObject();
+                o.put("reason", reason == null ? "后台启动朗读被系统拦截" : reason);
+                notifyListeners("commandRejected", o);
+            }
         };
         ReadAloudService.setListener(bridge);
     }
@@ -208,6 +215,16 @@ public class ReadAloudPlugin extends Plugin {
         ReadAloudService.bookTitle = call.getString("title", "听书阁");
         ReadAloudService.chapterTitle = call.getString("subtitle", "");
 
+        // v1.8：段首句下标 -> 原生在段首追加 paragraphGapMs 停顿
+        JSArray starts = call.getArray("paragraphStarts");
+        if (starts != null && starts.length() > 0) {
+            int[] parsed = new int[starts.length()];
+            for (int i = 0; i < starts.length(); i++) parsed[i] = starts.optInt(i, 0);
+            ReadAloudService.paragraphStarts = parsed;
+        } else {
+            ReadAloudService.paragraphStarts = new int[0];
+        }
+
         ReadAloudService.setListener(bridge);
         ReadAloudService.sendCommand(getContext(), ReadAloudService.CMD_LOAD);
         call.resolve();
@@ -235,6 +252,8 @@ public class ReadAloudPlugin extends Plugin {
         ReadAloudService.keepAwake = ka == null || ka; // 默认开启
         Double ps = call.getDouble("pauseScale");
         ReadAloudService.pauseScale = ps == null ? 1f : ps.floatValue();
+        Double pg = call.getDouble("paragraphGapMs");
+        ReadAloudService.paragraphGapMs = pg == null ? 320 : pg.intValue();
 
         applyEngine(call.getString("engine", null));
 
@@ -276,7 +295,14 @@ public class ReadAloudPlugin extends Plugin {
     @PluginMethod
     public void seek(PluginCall call) {
         Integer idx = call.getInt("index");
-        if (idx != null) ReadAloudService.index = idx;
+        if (idx == null) {
+            call.reject("index 不能为空");
+            return;
+        }
+        // 句级 seek 必须落在当前队列范围内，越界直接钳制，避免原生服务空指针
+        int size = ReadAloudService.QUEUE.size();
+        int safe = Math.max(0, Math.min(idx, Math.max(0, size - 1)));
+        ReadAloudService.index = safe;
         ReadAloudService.sendCommand(getContext(), ReadAloudService.CMD_SEEK);
         call.resolve();
     }

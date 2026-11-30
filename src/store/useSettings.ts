@@ -29,7 +29,7 @@ export const defaultReader: ReaderSettings = {
 };
 
 export const defaultTts: TtsSettings = {
-  provider: 'native',
+  provider: 'offline',
   nativeEngine: '',
   nativeVoice: '',
   rate: 1,
@@ -43,6 +43,9 @@ export const defaultTts: TtsSettings = {
   paragraphGapMs: 320,
   preferLocalVoice: true,
   keepAwake: true,
+  onlineFallback: true,
+  onlineTimeoutMs: 8000,
+  onlineRetryLimit: 2,
 };
 
 export const defaultSync: SyncSettings = {
@@ -75,19 +78,35 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'readaloud-settings',
-      version: 5,
+      version: 6,
       // 逐版本补齐缺失字段，避免读出来是 undefined：
       // v1 只有 serif/sans，v2 加了沉浸式，v3 加了字体/翻页，
-      // v4 去掉 Edge、加了云同步与字体包，v5 加了完全离线语音配置与云端更新配置
+      // v4 去掉 Edge、加了云同步与字体包，v5 加了完全离线语音配置与云端更新配置，
+      // v6（1.8.0）恢复在线可选：native→offline、edge→offline、无效在线配置回落 offline、补 3 个新字段
       migrate: (persisted, version) => {
         const state = persisted as Partial<SettingsState> | undefined;
         if (!state) return undefined as unknown as SettingsState;
         const tts = { ...defaultTts, ...(state.tts ?? {}) } as TtsSettings & { edgeVoice?: string };
-        // Edge 引擎已移除，老用户如果在用会自动回到离线朗读
-        if ((tts.provider as string) === 'edge') tts.provider = 'native';
-        // v1.7 起朗读完全离线：即使旧数据里是 online，也强制回到 native
-        if ((tts.provider as string) === 'online') tts.provider = 'native';
+        const rawProvider = String(tts.provider ?? '');
+        // Edge 引擎已移除；native 是 legacy 别名 —— 二者都归一为 offline
+        if (rawProvider === 'edge' || rawProvider === 'native' || rawProvider === '') {
+          tts.provider = 'offline';
+        } else if (rawProvider === 'online' || rawProvider === 'auto') {
+          // v1.7 的「无条件 online→native」改为：合法在线配置保留，缺 Key / 地址才回落
+          const hasKey = typeof tts.onlineApiKey === 'string' && tts.onlineApiKey.trim().length > 0;
+          const hasUrl = typeof tts.onlineBaseUrl === 'string' && tts.onlineBaseUrl.trim().length > 0;
+          if (!hasKey || !hasUrl) tts.provider = 'offline';
+          else tts.provider = rawProvider as 'online' | 'auto';
+        } else {
+          tts.provider = 'offline';
+        }
         delete tts.edgeVoice;
+        // 新字段兜底：老数据里即便显式写了 undefined 也要补默认值
+        tts.onlineFallback = tts.onlineFallback !== false;
+        tts.onlineTimeoutMs =
+          Number.isFinite(tts.onlineTimeoutMs) && tts.onlineTimeoutMs > 0 ? tts.onlineTimeoutMs : 8000;
+        tts.onlineRetryLimit =
+          Number.isFinite(tts.onlineRetryLimit) && tts.onlineRetryLimit > 0 ? tts.onlineRetryLimit : 2;
         return {
           ...state,
           reader: { ...defaultReader, ...(state.reader ?? {}) },

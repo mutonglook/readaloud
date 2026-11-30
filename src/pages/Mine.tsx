@@ -41,7 +41,13 @@ export function Mine({ onOpenSettings, onOpenBook, onToast, onOpenUpdate }: Mine
       .sort((a, b) => (b.lastReadAt ?? 0) - (a.lastReadAt ?? 0))[0];
   }, [books, progress]);
 
-  const providerLabel = '离线系统语音';
+  // v1.8：provider 文案由硬编码改为按设置动态显示（native 是 legacy 别名，等价 offline）
+  const providerLabel =
+    tts.provider === 'online'
+      ? '在线增强 · 仅前台'
+      : tts.provider === 'auto'
+        ? '自动选择 · 前台增强'
+        : '离线系统语音 · 可后台';
 
   const pickFiles = async () => {
     try {
@@ -136,7 +142,7 @@ export function Mine({ onOpenSettings, onOpenBook, onToast, onOpenUpdate }: Mine
             <IconHeadphone size={20} />
           </span>
           <b>听书</b>
-          <span>离线</span>
+          <span>{tts.provider === 'online' || tts.provider === 'auto' ? '在线增强' : '离线'}</span>
         </button>
         <button className="me__quad-item" onClick={() => void pickFiles()}>
           <span className="me__quad-ico me__quad-ico--success">
