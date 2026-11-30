@@ -38,9 +38,6 @@ export const defaultTts: TtsSettings = {
   onlineApiKey: '',
   onlineModel: 'tts-1',
   onlineVoice: 'alloy',
-  gapMs: 180,
-  pauseScale: 1,
-  paragraphGapMs: 320,
   preferLocalVoice: true,
   keepAwake: true,
   onlineFallback: true,
@@ -78,15 +75,25 @@ export const useSettings = create<SettingsState>()(
     }),
     {
       name: 'readaloud-settings',
-      version: 6,
+      version: 7,
       // 逐版本补齐缺失字段，避免读出来是 undefined：
       // v1 只有 serif/sans，v2 加了沉浸式，v3 加了字体/翻页，
       // v4 去掉 Edge、加了云同步与字体包，v5 加了完全离线语音配置与云端更新配置，
       // v6（1.8.0）恢复在线可选：native→offline、edge→offline、无效在线配置回落 offline、补 3 个新字段
+      // v7（1.9.0）移除句间/段落/标点停顿配置，清理旧持久化的残留字段
       migrate: (persisted, version) => {
         const state = persisted as Partial<SettingsState> | undefined;
         if (!state) return undefined as unknown as SettingsState;
-        const tts = { ...defaultTts, ...(state.tts ?? {}) } as TtsSettings & { edgeVoice?: string };
+        const tts = { ...defaultTts, ...(state.tts ?? {}) } as TtsSettings & {
+          edgeVoice?: string;
+          gapMs?: number;
+          pauseScale?: number;
+          paragraphGapMs?: number;
+        };
+        // v7：删除已下线的停顿配置项，避免旧数据残留
+        delete tts.gapMs;
+        delete tts.pauseScale;
+        delete tts.paragraphGapMs;
         const rawProvider = String(tts.provider ?? '');
         // Edge 引擎已移除；native 是 legacy 别名 —— 二者都归一为 offline
         if (rawProvider === 'edge' || rawProvider === 'native' || rawProvider === '') {

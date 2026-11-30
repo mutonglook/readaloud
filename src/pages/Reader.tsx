@@ -76,6 +76,8 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   const [tocAsc, setTocAsc] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [listenOpen, setListenOpen] = useState(false);
+  /** 听书模式：仅开启后，双击正文句子才会从该处朗读；默认关闭 */
+  const [listenMode, setListenMode] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
   const [fontStack, setFontStack] = useState(SYSTEM_FONTS[0].stack);
   const [restored, setRestored] = useState(false);
@@ -108,13 +110,12 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
-  const longPress = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastTheme = useRef<ThemeId>(reader.theme === 'night' ? 'paper' : reader.theme);
   const flipHostRef = useRef<HTMLDivElement>(null);
   const flipRef = useRef<FlipRun | null>(null);
   const dragRef = useRef<{ p: number } | null>(null);
-  /** 长按触发后抬手会补发一次 click，用这个标志吞掉，避免重复触发点读 */
-  const suppressClickRef = useRef(false);
+  /** 双击点读：记录上次点击的句子与时间，避免重复触发；300ms 内同一句二次点击才算双击 */
+  const lastTapRef = useRef<{ pi: number; si: number; t: number } | null>(null);
   const scrollPersistTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const flow = reader.pageMode === 'flow';
@@ -602,21 +603,6 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   };
 
   /* ---------------------------- 朗读 ---------------------------- */
-  const startSpeak = async (pos?: SpeakPosition) => {
-    if (!book) return;
-    const target: SpeakPosition = pos ?? {
-      chapterIndex,
-      paragraphIndex: Math.max(0, player.chapterIndex === chapterIndex ? player.paragraphIndex : 0),
-      sentenceIndex: player.chapterIndex === chapterIndex ? player.sentenceIndex : 0,
-    };
-    try {
-      await speechController.start(book, target);
-      setListenOpen(true);
-    } catch (err) {
-      onToast((err as Error).message);
-    }
-  };
-
   const isSpeakingHere = (player.playing || player.preparing) && player.bookId === bookId;
   const activePara = player.chapterIndex === chapterIndex ? player.paragraphIndex : -1;
   const activeSentence = player.chapterIndex === chapterIndex ? player.sentenceIndex : -1;
@@ -648,26 +634,37 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   }, [player.chapterIndex, player.bookId, bookId, isSpeakingHere, chapterIndex]);
 
   /* ---------------------------- 句子交互 ---------------------------- */
-  /** 单击即读：句级三元组唯一定位，覆盖全部翻页模式（flow 优先） */
+  /**
+   * 双击点读：仅在「听书模式开启」时生效。
+   * 单击不朗读（只交由外层处理翻页），双击同一句在 300ms 内才从该句朗读。
+   * 触发后清空计时，避免第三次连点被当成新的一次双击而重复起播。
+   */
   const handleSentenceTap = (pi: number, si: number) => {
-    if (!book) return;
-    void speechController.seekTo({ chapterIndex, paragraphIndex: pi, sentenceIndex: si });
+    if (!book || !listenMode) return;
+    const now = Date.now();
+    const last = lastTapRef.current;
+    if (last && last.pi === pi && last.si === si && now - last.t <= 300) {
+      lastTapRef.current = null; // 消费掉，防止连点重复触发
+      navigator.vibrate?.(8);
+      void speechController
+        .seekTo({ chapterIndex, paragraphIndex: pi, sentenceIndex: si })
+        .then(() => setListenOpen(true))
+        .catch((err) => onToast((err as Error).message));
+      return;
+    }
+    lastTapRef.current = { pi, si, t: now };
   };
 
-  const startLongPress = (pi: number, si: number) => {
-    suppressClickRef.current = false;
-    longPress.current = setTimeout(() => {
-      longPress.current = null;
-      suppressClickRef.current = true; // 抬手会补一次 click，吞掉避免重复触发
-      navigator.vibrate?.(10);
-      void startSpeak({ chapterIndex, paragraphIndex: pi, sentenceIndex: si });
-    }, 480);
-  };
-
-  const cancelLongPress = () => {
-    if (longPress.current) {
-      clearTimeout(longPress.current);
-      longPress.current = null;
+  /** 切换听书模式：开启后提示双击句子起读；关闭则暂停朗读 */
+  const toggleListenMode = () => {
+    const next = !listenMode;
+    setListenMode(next);
+    lastTapRef.current = null;
+    if (next) {
+      setHint('听书已开启：双击正文任意一句，从该处朗读');
+    } else {
+      void speechController.pause();
+      setListenOpen(false);
     }
   };
 
@@ -773,18 +770,10 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
                     <span
                       key={si}
                       ref={active ? activeSpanRef : undefined}
-                      className={`sentence${active ? ' current' : ''}`}
-                      onPointerDown={() => startLongPress(pi, si)}
-                      onPointerUp={cancelLongPress}
-                      onPointerMove={cancelLongPress}
-                      onPointerCancel={cancelLongPress}
+                      className={`sentence${active ? ' current' : ''}${listenMode ? ' listenable' : ''}`}
                       onClick={(e) => {
-                        // 句点读绝不冒泡到 onStageClick，否则会误触工具栏 / 翻页
+                        // 句点击不冒泡到 onStageClick，避免误触工具栏 / 翻页
                         e.stopPropagation();
-                        if (suppressClickRef.current) {
-                          suppressClickRef.current = false;
-                          return;
-                        }
                         handleSentenceTap(pi, si);
                       }}
                     >
@@ -880,11 +869,9 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
             夜间
           </button>
           <button
-            className={`rd__tool${isSpeakingHere ? ' on' : ''}`}
-            onClick={() => {
-              if (isSpeakingHere) setListenOpen(true);
-              else void startSpeak();
-            }}
+            className={`rd__tool${listenMode ? ' on' : ''}`}
+            aria-pressed={listenMode}
+            onClick={toggleListenMode}
           >
             <IconHeadphone size={20} />
             听书

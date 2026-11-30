@@ -517,3 +517,12 @@
   align-items: center;
   justify-content: center;
 }
+
+/* ===== v1.9.0：听书模式下句子可双击起读的视觉暗示 ===== */
+.sentence.listenable {
+  cursor: pointer;
+  box-shadow: inset 0 -2px 0 var(--rd-hl, rgba(200, 120, 40, 0.28));
+}
+.sentence.listenable:active {
+  background: var(--rd-hl, rgba(200, 120, 40, 0.14));
+}

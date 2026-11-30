@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 不支持渐变的启动器（极少数）退回品牌深蓝纯色，与渐变中段一致 -->
-    <color name="ic_launcher_background">#14477E</color>
+    <!-- Fallback solid for launchers without gradient support: gradient mid-tone. -->
+    <color name="ic_launcher_background">#BE8C68</color>
 </resources>

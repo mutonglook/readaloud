@@ -1,24 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Android 13 主题图标：单色书形 + 书签剪影。
-  只使用一种颜色，系统按壁纸取色后形状完整可辨，不会糊成色块。
--->
+<!-- Android 13 themed icon: single-color open book, no bookmark, fully legible when tinted. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- 左右页之间留 1.6 单位缝隙，单色下也能看出是一本翻开的书 -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M52.8,40.5 C47.8,35.8 39.8,33.2 28.6,34.2 C26.3,34.4 24.8,36 24.8,38.2 V69.8 C24.8,71.7 26.3,73 28.1,72.8 C38.7,71.7 47.2,73.2 52.8,77.4 Z" />
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M55.2,40.5 C60.2,35.8 68.2,33.2 79.4,34.2 C81.7,34.4 83.2,36 83.2,38.2 V69.8 C83.2,71.7 81.7,73 79.9,72.8 C69.3,71.7 60.8,73.2 55.2,77.4 Z" />
-
-    <!-- 书签剪影 -->
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M66.5,37.8 H75.2 V61.8 L70.85,58.1 L66.5,61.8 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M52.9,40.5 C45.4,35.6 36.2,33.4 26.8,34.6 C24.7,34.9 23.4,36.6 23.4,38.7 V63.5 C23.4,65.6 24.8,67.2 26.9,67 C36.4,66 45.9,68 52.9,73.2 Z" />
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M55.1,40.5 C62.6,35.6 71.8,33.4 81.2,34.6 C83.3,34.9 84.6,36.6 84.6,38.7 V63.5 C84.6,65.6 83.2,67.2 81.1,67 C71.6,66 62.1,68 55.1,73.2 Z" />
 </vector>

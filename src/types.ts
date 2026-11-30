@@ -138,12 +138,6 @@ export interface TtsSettings {
   onlineApiKey: string;
   onlineModel: string;
   onlineVoice: string;
-  /** 每段朗读间隔，毫秒 */
-  gapMs: number;
-  /** 句内标点停顿强度 0.6 ~ 1.6，越大停顿越明显（自然度） */
-  pauseScale: number;
-  /** 段落之间的额外停顿，毫秒 */
-  paragraphGapMs: number;
   /** 优先选用本地离线音色，避免系统返回需联网的音色 */
   preferLocalVoice: boolean;
   /** 朗读时保持屏幕常亮（后台朗读按需持有 WakeLock） */

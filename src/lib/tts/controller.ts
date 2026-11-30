@@ -303,8 +303,6 @@ export class SpeechController {
         voice: this.settings.nativeVoice || undefined,
         engine: this.settings.nativeEngine || undefined,
         keepAwake: this.settings.keepAwake !== false,
-        pauseScale: this.settings.pauseScale ?? 1,
-        paragraphGapMs: this.settings.paragraphGapMs ?? 320,
       });
       this.playing = true;
       this.emit({ playing: true, error: null, onlineActive: false, channel: 'native' });
@@ -567,16 +565,6 @@ export class SpeechController {
     this.index = positionToIndex(this.queue, pos);
     const title = this.book.chapters[chapterIndex]?.title ?? '';
 
-    // 每段首句在队列中的下标，原生据此在段首追加段落停顿
-    const paragraphStarts: number[] = [];
-    let currentPara = -1;
-    this.queue.forEach((u, i) => {
-      if (u.paragraphIndex !== currentPara) {
-        paragraphStarts.push(i);
-        currentPara = u.paragraphIndex;
-      }
-    });
-
     this.emit({
       bookId: this.book.id,
       chapterIndex,
@@ -595,7 +583,6 @@ export class SpeechController {
         startIndex: this.index,
         title: this.book.title,
         subtitle: title,
-        paragraphStarts,
       }).catch((err) => this.emit({ error: (err as Error).message }));
     }
   }
@@ -677,12 +664,10 @@ export class SpeechController {
         await this.advanceChapterFromJs(token);
         return;
       }
-      // 段落切换时给更长的自然停顿，句内用较短间隔
+      // v1.9：停顿强度不再暴露给用户，改为内置的自然节奏（标点/段落停顿交由原生 TTS 处理）
       const nextU = this.queue[this.index];
       const crossParagraph = nextU && nextU.paragraphIndex !== prevParagraph;
-      const gap = crossParagraph
-        ? Math.max(this.settings?.gapMs ?? 180, this.settings?.paragraphGapMs ?? 320)
-        : (this.settings?.gapMs ?? 0);
+      const gap = crossParagraph ? 220 : 90;
       if (gap) await sleep(gap);
     }
   }
@@ -712,7 +697,7 @@ export class SpeechController {
     const title = this.book.chapters[next].title;
     this.emit({ chapterIndex: next, chapterTitle: title, paragraphIndex: 0, sentenceIndex: 0 });
     if (this.playing && token === this.token) {
-      if (this.settings?.gapMs) await sleep(Math.max(600, this.settings.gapMs));
+      await sleep(600);
     }
     return true;
   }

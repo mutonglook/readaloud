@@ -813,54 +813,6 @@ export function Settings({ onBack, onToast }: SettingsProps) {
 
           <div className="field">
             <div className="field__label">
-              <span>句间停顿</span>
-              <span className="field__value">{tts.gapMs} ms</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={800}
-              step={20}
-              value={tts.gapMs}
-              onChange={(e) => setTts({ gapMs: Number(e.target.value) })}
-            />
-            <div className="field__hint">同一段内句子之间的间隔，调小可加快节奏。</div>
-          </div>
-
-          <div className="field">
-            <div className="field__label">
-              <span>段落停顿</span>
-              <span className="field__value">{tts.paragraphGapMs} ms</span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={1500}
-              step={50}
-              value={tts.paragraphGapMs}
-              onChange={(e) => setTts({ paragraphGapMs: Number(e.target.value) })}
-            />
-            <div className="field__hint">换段落时额外留白，让朗读更有层次、更像真人。</div>
-          </div>
-
-          <div className="field">
-            <div className="field__label">
-              <span>标点停顿强度</span>
-              <span className="field__value">{tts.pauseScale.toFixed(2)}×</span>
-            </div>
-            <input
-              type="range"
-              min={0.6}
-              max={1.6}
-              step={0.1}
-              value={tts.pauseScale}
-              onChange={(e) => setTts({ pauseScale: Number(e.target.value) })}
-            />
-            <div className="field__hint">作用于逗号、句号等标点的停顿时长，越大越从容。</div>
-          </div>
-
-          <div className="field">
-            <div className="field__label">
               <span>仅用本地离线音色</span>
               <button
                 className={`switch${tts.preferLocalVoice ? ' on' : ''}`}

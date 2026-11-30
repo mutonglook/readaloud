@@ -58,13 +58,12 @@ export interface ReadAloudPlugin {
     voice?: string;
     engine?: string;
   }): Promise<void>;
-  /** 投递本章朗读队列并定位到起始句；paragraphStarts 为每段首句在 queue 中的下标 */
+  /** 投递本章朗读队列并定位到起始句 */
   loadQueue(options: {
     queue: string[];
     startIndex: number;
     title: string;
     subtitle: string;
-    paragraphStarts?: number[];
   }): Promise<void>;
   append(options: { queue: string[] }): Promise<void>;
   play(options: {
@@ -73,8 +72,6 @@ export interface ReadAloudPlugin {
     voice?: string;
     engine?: string;
     keepAwake?: boolean;
-    pauseScale?: number;
-    paragraphGapMs?: number;
   }): Promise<void>;
   pause(): Promise<void>;
   resume(): Promise<void>;

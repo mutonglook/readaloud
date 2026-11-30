@@ -80,8 +80,12 @@ jobs:
       - name: Collect APK
         run: |
           mkdir -p out
-          # 固定文件名：这样 releases/latest/download/tingshuge.apk 永远指向最新版
-          cp android/app/build/outputs/apk/debug/app-debug.apk out/tingshuge.apk
+          V=$(node -p "require('./package.json').version")
+          # 固定文件名：releases/latest/download/tingshuge.apk 永远指向最新版
+          cp android/app/build/outputs/apk/release/app-release.apk out/tingshuge.apk
+          # 带版本号命名，与版本名称/标签同步
+          cp android/app/build/outputs/apk/release/app-release.apk "out/tingshuge-v${V}.apk"
+          echo "Collected release APK for v${V}"
 
       - name: Verify APK
         run: |
@@ -99,34 +103,16 @@ jobs:
           path: out/*.apk
           retention-days: 90
 
-      # ---- 正式签名包：先在仓库 Settings → Secrets 里配置 KEYSTORE_BASE64 /
-      # KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD 四项后自动启用 ----
-      - name: Decode keystore
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-
-      - name: Build release APK
-        if: env.KEYSTORE_BASE64 != ''
+      # ---- 固定签名正式包 ------------------------------------------------
+      # v1.9：签名密钥随仓库内置（android/app/keystore/tingshuge-debug.jks），
+      # build.gradle 的 signingConfigs.fixed 让 debug/release 共用同一把签名，
+      # 本地与 CI 结果一致，不再依赖 Secrets，杜绝「有时 debug 有时 release」的签名冲突。
+      - name: Build release APK (fixed signing)
         working-directory: android
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease --no-daemon \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.keystore" \
-            -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Upload release APK
-        if: env.KEYSTORE_BASE64 != ''
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         uses: actions/upload-artifact@v4
         with:
           name: tingshuge-release-apk
@@ -143,11 +129,11 @@ jobs:
           generate_release_notes: true
           body: |
             ## 安装说明
-            1. 下载下方 `tingshuge-*.apk`
-            2. 手机点开安装，如提示"未知来源"，在系统设置里允许本次安装
-            3. 首次打开可在空书架点「手边没书？先读个示例」试听朗读效果
+            1. 下载下方带版本号的 `tingshuge-v*.apk`
+            2. 手机点开安装，如提示「未知来源」，在系统设置里允许本次安装
+            3. 已安装旧版可直接覆盖升级（使用仓库固定签名，无签名冲突）
 
-            这是 debug 签名包，可直接安装；如需上架应用商店，请配置正式签名 Secrets。
+            这是使用仓库固定签名配置构建的正式包，可直接安装。
 
       # ---- 免手工打标签的发版通道 ------------------------------------------
       # 往 main 推送且提交信息含 [release] 时，读取 package.json 的版本号，
@@ -175,9 +161,9 @@ jobs:
             本次更新的完整内容见下方自动生成的 Release Notes，或查看仓库 README 的「云端版本与当前进度」章节。
 
             ## 安装说明
-            1. 下载下方 `tingshuge.apk`
+            1. 下载下方带版本号的安装包（如 `tingshuge-v1.9.0.apk`）
             2. 手机点开安装，如提示「未知来源」，在系统设置里允许本次安装
-            3. 已安装旧版可直接覆盖升级，书架与阅读进度会保留
+            3. 已安装旧版可直接覆盖升级，书架与阅读进度会保留（仓库固定签名，无冲突）
             4. 首次打开可在空书架点「手边没书？先读个示例」试听朗读效果
 
-            这是 debug 签名包，可直接安装使用；如需上架应用商店，请配置正式签名 Secrets。
+            这是使用仓库固定签名配置构建的正式包，可直接安装使用。

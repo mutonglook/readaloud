@@ -215,16 +215,6 @@ public class ReadAloudPlugin extends Plugin {
         ReadAloudService.bookTitle = call.getString("title", "听书阁");
         ReadAloudService.chapterTitle = call.getString("subtitle", "");
 
-        // v1.8：段首句下标 -> 原生在段首追加 paragraphGapMs 停顿
-        JSArray starts = call.getArray("paragraphStarts");
-        if (starts != null && starts.length() > 0) {
-            int[] parsed = new int[starts.length()];
-            for (int i = 0; i < starts.length(); i++) parsed[i] = starts.optInt(i, 0);
-            ReadAloudService.paragraphStarts = parsed;
-        } else {
-            ReadAloudService.paragraphStarts = new int[0];
-        }
-
         ReadAloudService.setListener(bridge);
         ReadAloudService.sendCommand(getContext(), ReadAloudService.CMD_LOAD);
         call.resolve();
@@ -250,10 +240,6 @@ public class ReadAloudPlugin extends Plugin {
         ReadAloudService.voiceId = call.getString("voice", null);
         Boolean ka = call.getBoolean("keepAwake");
         ReadAloudService.keepAwake = ka == null || ka; // 默认开启
-        Double ps = call.getDouble("pauseScale");
-        ReadAloudService.pauseScale = ps == null ? 1f : ps.floatValue();
-        Double pg = call.getDouble("paragraphGapMs");
-        ReadAloudService.paragraphGapMs = pg == null ? 320 : pg.intValue();
 
         applyEngine(call.getString("engine", null));
 
