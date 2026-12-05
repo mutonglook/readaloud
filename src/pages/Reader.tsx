@@ -104,6 +104,8 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
 
   const streamRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  /** 顶栏节点：即使处于隐藏位移状态，也能量出真实高度，用于识别顶部点击热区 */
+  const topRef = useRef<HTMLDivElement>(null);
   const typeBlockRef = useRef<HTMLDivElement>(null);
   const activeSpanRef = useRef<HTMLSpanElement | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -516,6 +518,13 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
   }, [flow, page, chapterIndex, jumpChapter, flipMode, buildFlip, finishFlip, killFlip, persistForward, paragraphAtPage]);
 
   /* ---------------------------- 点击分区 ---------------------------- */
+  /**
+   * 掌阅式三分区点击：
+   * - 顶部状态栏/隐藏顶栏区域：显示工具栏（保留原入口，便于返回/目录等）
+   * - 左侧 30%：上一页（仅分页模式）
+   * - 右侧 30%：下一页（仅分页模式）
+   * - 中间 40%：弹出「阅读基本设置」面板；flow 模式无左右翻页，点任意非顶部区域都弹设置
+   */
   const onStageClick = (e: React.MouseEvent) => {
     if (swiped.current) {
       swiped.current = false;
@@ -526,17 +535,28 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       return;
     }
     if (tocOpen || sheetOpen || listenOpen) return;
+
+    // 顶栏即使隐藏也保有真实高度，命中该区域优先显示工具栏，不弹设置
+    const topHeight = topRef.current?.getBoundingClientRect().height ?? 44;
+    if (e.clientY <= topHeight) {
+      setBarsOpen(true);
+      return;
+    }
+
     const w = window.innerWidth;
     const x = e.clientX;
-    if (!flow && x < w * 0.3) {
-      prevPage();
-      return;
+    if (!flow) {
+      if (x < w * 0.3) {
+        prevPage();
+        return;
+      }
+      if (x > w * 0.7) {
+        nextPage();
+        return;
+      }
     }
-    if (!flow && x > w * 0.7) {
-      nextPage();
-      return;
-    }
-    setBarsOpen(true);
+    // 中间 40%（flow 模式为除顶部外全部区域）→ 阅读基本设置面板
+    openSheet('all');
   };
 
   const onTouchStart = (e: React.TouchEvent) => {
@@ -772,8 +792,9 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
                       ref={active ? activeSpanRef : undefined}
                       className={`sentence${active ? ' current' : ''}${listenMode ? ' listenable' : ''}`}
                       onClick={(e) => {
-                        // 句点击不冒泡到 onStageClick，避免误触工具栏 / 翻页
-                        e.stopPropagation();
+                        // 听书模式下句子点击专用于双击点读，阻止冒泡到翻页/设置；
+                        // 非听书模式下放行冒泡，中间区域单击才能弹出阅读基本设置面板。
+                        if (listenMode) e.stopPropagation();
                         handleSentenceTap(pi, si);
                       }}
                     >
@@ -810,7 +831,7 @@ export function Reader({ bookId, onBack, onOpenSettings, onToast }: ReaderProps)
       </div>
 
       {/* 顶栏 */}
-      <div className="rd__top">
+      <div ref={topRef} className="rd__top">
         <button className="icon-btn" onClick={handleBack} aria-label="返回书架">
           <IconBack />
         </button>

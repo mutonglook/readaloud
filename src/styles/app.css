@@ -1040,8 +1040,11 @@ img {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
-  /* 与顶栏等高：工具栏展开时正好压不到正文第一行 */
-  padding: calc(44px + var(--safe-top)) var(--pad) 48px;
+  /* 正文尽量占满屏幕：
+     顶部只保留安全区 + 10px 呼吸位，底部给页脚留 28px + 安全区。
+     旧版顶部 44px 是为了给展开的顶栏预留空白，导致默认状态上下大片留白；
+     现在工具栏展开时改用 --bar-shift 做视觉下移，不改变容器高度，避免重排/页码跳动。 */
+  padding: calc(10px + var(--safe-top)) var(--pad) calc(28px + var(--safe-bottom));
   column-width: calc(100vw - var(--pad) * 2);
   column-gap: calc(var(--pad) * 2);
   column-fill: auto;
@@ -1050,7 +1053,8 @@ img {
   line-height: var(--lh);
   font-weight: var(--fw, 400);
   color: var(--rd-text);
-  transform: translate3d(calc(var(--pg, 0) * -100vw), 0, 0);
+  /* X 方向由 --pg 控制翻页；Y 方向偏移只在工具栏展开时启用 */
+  transform: translate3d(calc(var(--pg, 0) * -100vw), var(--bar-shift, 0px), 0);
   transition: transform var(--turn, 300ms) var(--ease);
   will-change: transform;
   text-align: justify;
@@ -1061,15 +1065,23 @@ img {
   transition: none;
 }
 
+/* 工具栏展开时把正文整体下移一个顶栏高度，避免遮住第一行；
+   用 transform 而非 padding，容器高度不变，分页结果与页码不会跳动。 */
+.rd.bars-open .rd__stream {
+  --bar-shift: 36px; /* 顶栏 44px - 基础顶部留白 10px - 2px 间隙 */
+}
+
 /* 上下滚动模式 */
 .rd__stream--flow {
   column-width: auto;
   column-count: auto;
-  transform: none !important;
+  /* 横向不翻页，仅保留工具栏展开时的纵向偏移 */
+  transform: translate3d(0, var(--bar-shift, 0px), 0) !important;
   transition: none;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 60px;
+  /* 滚动模式没有常驻页脚，28px + 安全区足够容纳末尾标记 */
+  padding-bottom: calc(28px + var(--safe-bottom));
 }
 
 .rd__h {

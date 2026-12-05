@@ -1,6 +1,6 @@
 /**
  * 统一版本来源。
- * 版本号从构建期注入（vite define），缺省回退到 package.json 的 1.9.0。
+ * 版本号从构建期注入（vite define），缺省回退到 package.json 的 1.9.1。
  * 所有 UI 显示与更新比较都从这里读，避免各处硬编码不一致。
  */
 declare const __APP_VERSION__: string | undefined;
@@ -11,13 +11,13 @@ function injectedVersion(): string {
   } catch {
     /* 非构建环境 */
   }
-  return '1.9.0';
+  return '1.9.1';
 }
 
 export const APP_VERSION = injectedVersion();
 
 /** versionCode：每次发版 +1，用于与服务端做数值比较 */
-export const APP_VERSION_CODE = 11;
+export const APP_VERSION_CODE = 12;
 
 /** 规范化版本号为数字数组：'1.7.0' -> [1,7,0] */
 export function parseVersion(v: string): number[] {
