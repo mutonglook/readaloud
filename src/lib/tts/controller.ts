@@ -349,6 +349,9 @@ export class SpeechController {
     this.token++;
     const wasPlaying = this.playing;
     await this.haltEngines();
+    // haltEngines 只停引擎、不复位播放标志；若不复位，play() 开头的
+    // `if (this.playing) return` 会直接返回，导致跳句后循环永久停止而 UI 仍显示播放中。
+    this.playing = false;
     this.index = Math.min(this.index + 1, Math.max(0, this.queue.length - 1));
     this.publishIndex();
     if (wasPlaying) await this.play();
@@ -364,6 +367,8 @@ export class SpeechController {
     this.token++;
     const wasPlaying = this.playing;
     await this.haltEngines();
+    // 同 nextSentence：停引擎后必须复位标志，play() 才能重新启动朗读循环
+    this.playing = false;
     this.index = Math.max(this.index - 1, 0);
     this.publishIndex();
     if (wasPlaying) await this.play();
@@ -389,6 +394,8 @@ export class SpeechController {
     const wasPlaying = this.playing;
     this.token++;
     await this.haltEngines();
+    // 同跳句：停引擎后复位标志，避免 play() 守卫误判导致切章后朗读停摆
+    this.playing = false;
     await this.loadChapter(chapterIndex, { chapterIndex, paragraphIndex, sentenceIndex: 0 });
     if (wasPlaying) await this.play();
   }
@@ -643,7 +650,7 @@ export class SpeechController {
         if (usingOnline) {
           // 预取下一句，失败被引擎内部吞掉，不影响主流程
           const next = this.queue[this.index + 1];
-          if (next && this.onlineEngine) void this.onlineEngine.prefetch(next.text);
+          if (next && this.onlineEngine) void this.onlineEngine.prefetch(next.text, this.settings?.rate ?? 1);
         }
       } catch (err) {
         if (usingOnline) {

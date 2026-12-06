@@ -46,11 +46,13 @@ export class OnlineTtsEngine implements TtsEngine {
   }
 
   /** 预取下一句，减少句间停顿；预取失败绝不打断主流程 */
-  async prefetch(text: string): Promise<void> {
-    const key = this.cacheKey(text);
+  async prefetch(text: string, rate = 1): Promise<void> {
+    // 预取必须带上与 speak 相同的语速：fetchAudio 会把 rate 写进请求 body 的 speed，
+    // 若预取固定用 1，用户语速≠1 时 speak 命中缓存就会拿到错误语速的音频。
+    const key = this.cacheKey(text, rate);
     if (this.prefetched.has(key)) return;
     try {
-      const blob = await this.fetchAudio(text);
+      const blob = await this.fetchAudio(text, rate);
       this.prefetched.set(key, blob);
       // 只留最近 4 条，避免占用内存
       if (this.prefetched.size > 4) {
@@ -120,7 +122,7 @@ export class OnlineTtsEngine implements TtsEngine {
 
       const start = async () => {
         try {
-          const key = this.cacheKey(req.text);
+          const key = this.cacheKey(req.text, req.rate);
           let blob = this.prefetched.get(key);
           if (!blob) blob = await this.fetchAudio(req.text, req.rate, controller.signal);
           else this.prefetched.delete(key);
@@ -199,8 +201,8 @@ export class OnlineTtsEngine implements TtsEngine {
     }
   }
 
-  private cacheKey(text: string) {
-    return `${this.config.voice}|${this.config.model}|${text}`;
+  private cacheKey(text: string, rate: number) {
+    return `${this.config.voice}|${this.config.model}|${rate}|${text}`;
   }
 
   private endpoint(): string {

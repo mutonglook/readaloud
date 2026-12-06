@@ -46,6 +46,11 @@ export function samePosition(a: SpeakPosition | null, b: SpeakPosition | null): 
 /** 章节进度百分比，用于书架卡片与跳转 */
 export function chapterPercent(chapterIndex: number, paragraphIndex: number, totalParagraphs: number, totalChapters: number): number {
   if (totalChapters <= 0) return 0;
+  // 边界：读到最后一章的最后一段即视为全书读完。
+  // 原公式 inChapter = (totalParagraphs-1)/totalParagraphs < 1，导致末段只能到 93% 而非 100%。
+  if (chapterIndex === totalChapters - 1 && totalParagraphs > 0 && paragraphIndex >= totalParagraphs - 1) {
+    return 100;
+  }
   const inChapter = totalParagraphs > 0 ? Math.min(paragraphIndex / totalParagraphs, 1) : 0;
   return Math.min(100, Math.round(((chapterIndex + inChapter) / totalChapters) * 100));
 }

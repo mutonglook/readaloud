@@ -102,14 +102,13 @@ export async function syncNow(
   reader: ReaderSettings | undefined,
   onStep?: (msg: string) => void,
 ): Promise<SyncSummary> {
-  onStep?.('上传书单与进度…');
-  const localProgress = await db.listProgress();
-  const localMeta = await db.listMeta();
-  await pushShelf(cfg, reader);
-
+  // 顺序至关重要：必须先拉取云端再按 updatedAt 合并，最后才推送。
+  // 若先 push 再 pull，本地进度会先覆盖云端，随后 pull 读回的是自己刚写的数据，
+  // 合并比对永远相等（appliedProgress 恒为 0），其他设备的新进度被静默丢弃。
   onStep?.('读取云端书单…');
   const remote = await pullShelf(cfg);
 
+  const localProgress = await db.listProgress();
   let appliedProgress = 0;
   if (remote) {
     const byId = new Map(localProgress.map((p) => [p.bookId, p]));
@@ -124,6 +123,11 @@ export async function syncNow(
     }
     if (merge.length) await db.putProgressBatch(merge);
   }
+
+  onStep?.('上传书单与进度…');
+  const localMeta = await db.listMeta();
+  // 合并完成后再推送：上传的是已吸收云端更新的最新进度，双向同步才成立
+  await pushShelf(cfg, reader);
 
   onStep?.('比对云端书籍…');
   const cloudIds = new Set(await listCloudBooks(cfg));
